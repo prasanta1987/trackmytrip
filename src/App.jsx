@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import AddEventButtons from './components/AddEventButtons'
 import { ExportModal, GmapsSettingsModal, TripLibraryModal } from './components/AppModals'
 import GpsModal from './components/GpsModal'
 import GpsTelemetryBar from './components/GpsTelemetryBar'
@@ -887,6 +888,10 @@ export default function App() {
             onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
           />
         )}
+
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
+          <AddEventButtons onAddRow={handleAddRow} />
+        </div>
       </main>
 
       {gpsModalState.isOpen && editingGpsRow && (
