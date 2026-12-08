@@ -1,17 +1,28 @@
-import { MoonIcon, PlusIcon, RouteIcon, SunIcon } from './Icons'
+import { CloudSaveIcon, MoonIcon, PlusIcon, RefreshIcon, RouteIcon, SunIcon } from './Icons'
 
 export default function HeaderBar({
   trips,
   activeTripId,
   hasGmapsKey,
   theme,
+  authUser,
+  unsavedCount,
+  syncStatus,
   onToggleTheme,
+  onSignIn,
+  onSignOut,
+  onCloudSave,
+  onCloudPull,
   onSwitchTrip,
   onOpenTripLibrary,
   onOpenGmapsSettings,
   onCreateNewTrip,
   onOpenExportModal,
 }) {
+  const isSaving = syncStatus === 'saving'
+  const isLoading = syncStatus === 'loading'
+  const hasUnsaved = unsavedCount > 0
+
   return (
     <header className="bg-white/85 dark:bg-slate-900/90 backdrop-blur-xl text-slate-900 dark:text-white sticky top-0 z-30 shadow-sm dark:shadow-lg dark:shadow-black/20 border-b border-slate-200/80 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3">
@@ -35,7 +46,7 @@ export default function HeaderBar({
               value={activeTripId || ''}
               onChange={(e) => onSwitchTrip(e.target.value)}
               aria-label="Select Saved Trip"
-              className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[155px] sm:max-w-[230px] truncate"
+              className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[140px] sm:max-w-[210px] truncate"
             >
               {trips.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -75,8 +86,8 @@ export default function HeaderBar({
               <span
                 className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`}
               />
-              <span className="hidden sm:inline">Google Maps</span>
-              <span className="sm:hidden">GMaps</span>
+              <span className="hidden md:inline">Google Maps</span>
+              <span className="md:hidden">GMaps</span>
             </button>
 
             <button
@@ -86,25 +97,97 @@ export default function HeaderBar({
               className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              <span>New Trip</span>
+              <span className="hidden sm:inline">New Trip</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenExportModal}
               title="Export or Import CSV / JSON"
-              className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
                 />
               </svg>
-              <span className="hidden sm:inline">Sheet / Backup</span>
-              <span className="sm:hidden">Sheet</span>
+              <span className="hidden lg:inline">Sheet / Backup</span>
+              <span className="lg:hidden">Sheet</span>
             </button>
+
+            {/* Cloud Auth & Manual Save */}
+            {authUser ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onCloudSave}
+                  disabled={isSaving || isLoading}
+                  title={
+                    hasUnsaved
+                      ? `Save ${unsavedCount} pending change(s) to Firebase`
+                      : 'All trips saved to Firebase'
+                  }
+                  className={`${
+                    hasUnsaved
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-700/60'
+                  } active:scale-95 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 disabled:opacity-60`}
+                >
+                  <CloudSaveIcon className="w-4 h-4" />
+                  <span>
+                    {isSaving
+                      ? 'Saving...'
+                      : hasUnsaved
+                        ? `Save (${unsavedCount})`
+                        : 'Saved'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onCloudPull}
+                  disabled={isSaving || isLoading}
+                  title="Reload latest trips from Firebase"
+                  aria-label="Reload latest trips from Firebase"
+                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 rounded-xl border border-slate-200 dark:border-slate-700 transition disabled:opacity-60"
+                >
+                  <RefreshIcon className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title={`Signed in as ${authUser.email || authUser.displayName || 'User'} — Click to sign out`}
+                  className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-700 hover:text-rose-700 dark:text-slate-200 dark:hover:text-rose-300 text-xs font-semibold px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
+                >
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt=""
+                      className="w-5 h-5 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
+                      {(authUser.displayName || authUser.email || 'U')[0].toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden xl:inline">Sign Out</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                title="Sign in with Google to save and sync trips to Firebase"
+                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
+              >
+                <CloudSaveIcon className="w-4 h-4" />
+                <span>Sign In to Save</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -116,12 +199,12 @@ export default function HeaderBar({
               {theme === 'dark' ? (
                 <>
                   <SunIcon className="w-4 h-4" />
-                  <span className="hidden md:inline text-slate-200">Light</span>
+                  <span className="hidden xl:inline text-slate-200">Light</span>
                 </>
               ) : (
                 <>
                   <MoonIcon className="w-4 h-4 text-indigo-600" />
-                  <span className="hidden md:inline text-slate-700">Dark</span>
+                  <span className="hidden xl:inline text-slate-700">Dark</span>
                 </>
               )}
             </button>

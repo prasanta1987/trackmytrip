@@ -1,3 +1,4 @@
+import { onAuthStateChanged } from 'firebase/auth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddEventButtons from './components/AddEventButtons'
 import { ExportModal, GmapsSettingsModal, TripLibraryModal } from './components/AppModals'
@@ -8,7 +9,13 @@ import MobileCardsView from './components/MobileCardsView'
 import SpreadsheetView from './components/SpreadsheetView'
 import ToastContainer from './components/ToastContainer'
 import TripMetaSection from './components/TripMetaSection'
-import { app as firebaseApp } from './firebase'
+import { auth } from './firebase'
+import {
+  fetchCloudTrips,
+  saveCloudTripChanges,
+  signInWithGoogle,
+  signOutCloud,
+} from './services/cloudSync'
 import {
   buildGoogleMapsDayUrl,
   buildGoogleMapsLegUrl,
@@ -38,8 +45,31 @@ import {
   STORAGE_KEY,
 } from './utils/tripModel'
 
-// Ensure Firebase app is initialized for startmytrip Hosting & services.
-void firebaseApp
+const SYNC_META_KEY = 'routepulse_sync_meta_v1'
+
+function loadInitialSyncMeta() {
+  try {
+    const raw = localStorage.getItem(SYNC_META_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return {
+        dirtyTripIds: Array.isArray(parsed.dirtyTripIds) ? parsed.dirtyTripIds : [],
+        deletedTripIds: Array.isArray(parsed.deletedTripIds) ? parsed.deletedTripIds : [],
+      }
+    }
+  } catch {
+    // Ignore parse errors.
+  }
+  return { dirtyTripIds: [], deletedTripIds: [] }
+}
+
+function isBlankDefaultTrip(trip) {
+  if (!trip || trip.title !== 'My Road Trip' || (trip.days || []).length !== 1) return false
+  const rows = trip.days[0].rows || []
+  if (rows.length !== 1) return false
+  const r = rows[0]
+  return r.type === 'drive' && !r.from && !r.to && !r.distance && !r.actualStart && !r.actualReach
+}
 
 function loadInitialAppState() {
   try {
@@ -71,6 +101,9 @@ function loadInitialAppState() {
 
 export default function App() {
   const [appState, setAppState] = useState(loadInitialAppState)
+  const [syncMeta, setSyncMeta] = useState(loadInitialSyncMeta)
+  const [authUser, setAuthUser] = useState(null)
+  const [syncStatus, setSyncStatus] = useState('idle')
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('routepulse_theme') === 'dark' ? 'dark' : 'light'
@@ -107,11 +140,13 @@ export default function App() {
   const [isGmapsSettingsOpen, setIsGmapsSettingsOpen] = useState(false)
 
   const appStateRef = useRef(appState)
+  const syncMetaRef = useRef(syncMeta)
   const gpsStateRef = useRef(gpsState)
   const watchIdRef = useRef(null)
   const simTimerRef = useRef(null)
   const simProgressRef = useRef(0)
   const roadFetchRef = useRef({ wpKey: null, time: 0, lat: null, lng: null, seq: 0 })
+  const loadedUidRef = useRef(null)
 
   useEffect(() => {
     appStateRef.current = appState
@@ -121,6 +156,15 @@ export default function App() {
       console.warn('Failed to save to localStorage:', e)
     }
   }, [appState])
+
+  useEffect(() => {
+    syncMetaRef.current = syncMeta
+    try {
+      localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta))
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [syncMeta])
 
   useEffect(() => {
     gpsStateRef.current = gpsState
@@ -143,6 +187,111 @@ export default function App() {
     }, 3600)
   }, [])
 
+  const markTripDirty = useCallback((tripId) => {
+    if (!tripId) return
+    setSyncMeta((prev) => ({
+      dirtyTripIds: prev.dirtyTripIds.includes(tripId)
+        ? prev.dirtyTripIds
+        : [...prev.dirtyTripIds, tripId],
+      deletedTripIds: prev.deletedTripIds.filter((id) => id !== tripId),
+    }))
+  }, [])
+
+  const markTripDeleted = useCallback((tripId) => {
+    if (!tripId) return
+    setSyncMeta((prev) => ({
+      dirtyTripIds: prev.dirtyTripIds.filter((id) => id !== tripId),
+      deletedTripIds: prev.deletedTripIds.includes(tripId)
+        ? prev.deletedTripIds
+        : [...prev.deletedTripIds, tripId],
+    }))
+  }, [])
+
+  const pullCloudTrips = useCallback(
+    async (uid, { silent = false } = {}) => {
+      if (!uid) return
+      setSyncStatus('loading')
+      try {
+        const cloudTrips = await fetchCloudTrips(uid)
+        const current = appStateRef.current
+        const meta = syncMetaRef.current
+        const dirtySet = new Set(meta.dirtyTripIds)
+        const deletedSet = new Set(meta.deletedTripIds)
+
+        if (cloudTrips.length === 0) {
+          const localNonBlank = current.trips.filter((t) => !isBlankDefaultTrip(t))
+          if (localNonBlank.length > 0) {
+            setSyncMeta((prev) => ({
+              ...prev,
+              dirtyTripIds: Array.from(
+                new Set([...prev.dirtyTripIds, ...localNonBlank.map((t) => t.id)])
+              ),
+            }))
+          }
+          if (!silent) {
+            showToast('No saved trips in Firebase yet. Click Save to upload.', 'info')
+          }
+          setSyncStatus('idle')
+          return
+        }
+
+        const localById = new Map(current.trips.map((t) => [t.id, t]))
+        const cloudIds = new Set(cloudTrips.map((t) => t.id))
+
+        const mergedCloud = cloudTrips
+          .filter((ct) => !deletedSet.has(ct.id))
+          .map((ct) => (dirtySet.has(ct.id) && localById.has(ct.id) ? localById.get(ct.id) : ct))
+
+        const localOnly = current.trips.filter(
+          (lt) => !cloudIds.has(lt.id) && !isBlankDefaultTrip(lt)
+        )
+        const nextTrips = [...localOnly, ...mergedCloud]
+
+        if (localOnly.length > 0) {
+          setSyncMeta((prev) => ({
+            ...prev,
+            dirtyTripIds: Array.from(
+              new Set([...prev.dirtyTripIds, ...localOnly.map((t) => t.id)])
+            ),
+          }))
+        }
+
+        if (nextTrips.length > 0) {
+          setAppState((prev) => ({
+            ...prev,
+            trips: nextTrips,
+            activeTripId: nextTrips.some((t) => t.id === prev.activeTripId)
+              ? prev.activeTripId
+              : nextTrips[0].id,
+          }))
+        }
+
+        if (!silent) {
+          showToast(`Loaded ${cloudTrips.length} trip(s) from Firebase`, 'success')
+        }
+      } catch (err) {
+        const msg = err?.message || 'Failed to load from Firebase'
+        showToast(msg, 'error')
+      } finally {
+        setSyncStatus('idle')
+      }
+    },
+    [showToast]
+  )
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user)
+      if (user && loadedUidRef.current !== user.uid) {
+        loadedUidRef.current = user.uid
+        void pullCloudTrips(user.uid, { silent: true })
+      } else if (!user) {
+        loadedUidRef.current = null
+      }
+    })
+    return () => unsub()
+  }, [pullCloudTrips])
+
   const activeTrip = useMemo(
     () => appState.trips.find((t) => t.id === appState.activeTripId) || appState.trips[0],
     [appState.trips, appState.activeTripId]
@@ -155,15 +304,20 @@ export default function App() {
 
   const schedule = useMemo(() => computeSchedule(activeDay), [activeDay])
 
-  const updateActiveTrip = useCallback((updater) => {
-    setAppState((prev) => ({
-      ...prev,
-      trips: prev.trips.map((t) => {
-        if (t.id !== (prev.activeTripId || prev.trips[0]?.id)) return t
-        return updater(t)
-      }),
-    }))
-  }, [])
+  const updateActiveTrip = useCallback(
+    (updater) => {
+      const targetId = appStateRef.current.activeTripId || appStateRef.current.trips[0]?.id
+      setAppState((prev) => ({
+        ...prev,
+        trips: prev.trips.map((t) => {
+          if (t.id !== (prev.activeTripId || prev.trips[0]?.id)) return t
+          return updater(t)
+        }),
+      }))
+      markTripDirty(targetId)
+    },
+    [markTripDirty]
+  )
 
   const updateActiveDay = useCallback(
     (updater) => {
@@ -497,7 +651,12 @@ export default function App() {
 
   function handleSwitchDay(dayId) {
     stopSimulatedDrive()
-    updateActiveTrip((trip) => ({ ...trip, activeDayId: dayId }))
+    setAppState((prev) => ({
+      ...prev,
+      trips: prev.trips.map((t) =>
+        t.id === (prev.activeTripId || prev.trips[0]?.id) ? { ...t, activeDayId: dayId } : t
+      ),
+    }))
   }
 
   function handleCreateNewTrip() {
@@ -522,6 +681,7 @@ export default function App() {
       trips: [newTrip, ...prev.trips],
       activeTripId: newTrip.id,
     }))
+    markTripDirty(newTrip.id)
     showToast('Started a blank road trip! Enter From & To to begin.', 'success')
   }
 
@@ -573,6 +733,7 @@ export default function App() {
       trips: [clonedTrip, ...prev.trips],
       activeTripId: clonedTrip.id,
     }))
+    markTripDirty(clonedTrip.id)
     showToast('Created reversed return trip!', 'success')
   }
 
@@ -583,10 +744,12 @@ export default function App() {
       trips: [sample, ...prev.trips.filter((t) => t.id !== sample.id)],
       activeTripId: sample.id,
     }))
+    markTripDirty(sample.id)
     showToast('Restored Jharsuguda–Netarhat sample trip', 'info')
   }
 
   function handleDeleteCurrentTrip() {
+    const deletedId = activeTrip.id
     if (appState.trips.length <= 1) {
       const blank = createEmptyDefaultTrip()
       setAppState((prev) => ({
@@ -597,7 +760,7 @@ export default function App() {
     } else {
       if (!window.confirm(`Delete "${activeTrip.title}"?`)) return
       setAppState((prev) => {
-        const remaining = prev.trips.filter((t) => t.id !== activeTrip.id)
+        const remaining = prev.trips.filter((t) => t.id !== deletedId)
         return {
           ...prev,
           trips: remaining,
@@ -605,8 +768,9 @@ export default function App() {
         }
       })
     }
+    markTripDeleted(deletedId)
     setIsExportOpen(false)
-    showToast('Trip deleted', 'info')
+    showToast('Trip deleted locally (click Save to sync deletion)', 'info')
   }
 
   function handleUpdateTripMeta(field, value) {
@@ -859,6 +1023,7 @@ export default function App() {
             trips: [imported, ...prev.trips],
             activeTripId: imported.id,
           }))
+          markTripDirty(imported.id)
           setIsExportOpen(false)
           showToast(`Imported "${imported.title}"!`, 'success')
         }
@@ -895,6 +1060,7 @@ export default function App() {
           trips: [newTrip, ...prev.trips],
           activeTripId: newTrip.id,
         }))
+        markTripDirty(newTrip.id)
         setIsExportOpen(false)
         showToast(`Imported ${rows.length} rows from CSV!`, 'success')
       }
@@ -923,6 +1089,63 @@ export default function App() {
     showToast('Removed Google Maps API key', 'info')
   }
 
+  async function handleSignIn() {
+    try {
+      await signInWithGoogle()
+    } catch (err) {
+      showToast(err?.message || 'Google Sign-In failed', 'error')
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOutCloud()
+      showToast('Signed out from Firebase', 'info')
+    } catch (err) {
+      showToast(err?.message || 'Sign out failed', 'error')
+    }
+  }
+
+  async function handleCloudSave() {
+    if (!authUser) {
+      await handleSignIn()
+      return
+    }
+    const unsavedTotal = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
+    if (unsavedTotal === 0) {
+      showToast('All trips are already saved in Firebase', 'info')
+      return
+    }
+    setSyncStatus('saving')
+    try {
+      const opCount = await saveCloudTripChanges(
+        authUser.uid,
+        appState.trips,
+        syncMeta.dirtyTripIds,
+        syncMeta.deletedTripIds
+      )
+      setSyncMeta({ dirtyTripIds: [], deletedTripIds: [] })
+      showToast(
+        `Saved ${opCount} change${opCount === 1 ? '' : 's'} to Firebase Firestore!`,
+        'success'
+      )
+    } catch (err) {
+      showToast(
+        err?.message || 'Could not save to Firestore. Verify Firestore & rules are enabled.',
+        'error'
+      )
+    } finally {
+      setSyncStatus('idle')
+    }
+  }
+
+  async function handleCloudPull() {
+    if (!authUser) return
+    await pullCloudTrips(authUser.uid, { silent: false })
+  }
+
+  const unsavedCount = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
+
   const editingGpsRow = useMemo(
     () => activeDay.rows.find((r) => r.id === gpsModalState.rowId) || null,
     [activeDay.rows, gpsModalState.rowId]
@@ -937,7 +1160,14 @@ export default function App() {
         activeTripId={appState.activeTripId}
         hasGmapsKey={Boolean(gmapsApiKey)}
         theme={theme}
+        authUser={authUser}
+        unsavedCount={unsavedCount}
+        syncStatus={syncStatus}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+        onCloudSave={handleCloudSave}
+        onCloudPull={handleCloudPull}
         onSwitchTrip={handleSwitchTrip}
         onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
         onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
