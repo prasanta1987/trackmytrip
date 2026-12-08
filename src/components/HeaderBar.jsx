@@ -1,9 +1,11 @@
-import { PlusIcon, RouteIcon } from './Icons'
+import { MoonIcon, PlusIcon, RouteIcon, SunIcon } from './Icons'
 
 export default function HeaderBar({
   trips,
   activeTripId,
   hasGmapsKey,
+  theme,
+  onToggleTheme,
   onSwitchTrip,
   onOpenTripLibrary,
   onOpenGmapsSettings,
@@ -11,18 +13,18 @@ export default function HeaderBar({
   onOpenExportModal,
 }) {
   return (
-    <header className="bg-slate-950/80 backdrop-blur-xl text-white sticky top-0 z-30 shadow-xl shadow-black/30 border-b border-white/10">
+    <header className="bg-white/85 dark:bg-slate-900/90 backdrop-blur-xl text-slate-900 dark:text-white sticky top-0 z-30 shadow-sm dark:shadow-lg dark:shadow-black/20 border-b border-slate-200/80 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-slate-950 font-extrabold shadow-lg shadow-emerald-950/60 ring-1 ring-white/20">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white font-extrabold shadow-sm">
               <RouteIcon className="w-5 h-5" />
             </div>
             <div>
               <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
-                RoutePulse <span className="text-emerald-400">GPS</span>
+                RoutePulse <span className="text-emerald-600 dark:text-emerald-400">GPS</span>
               </h1>
-              <p className="text-[11px] text-slate-400 leading-none">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
                 Multi-Trip Road Planner &amp; Live Logger
               </p>
             </div>
@@ -33,7 +35,7 @@ export default function HeaderBar({
               value={activeTripId || ''}
               onChange={(e) => onSwitchTrip(e.target.value)}
               aria-label="Select Saved Trip"
-              className="bg-slate-900/90 text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-700/80 focus:outline-none focus:ring-2 focus:ring-emerald-500/60 max-w-[155px] sm:max-w-[230px] truncate"
+              className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[155px] sm:max-w-[230px] truncate"
             >
               {trips.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -46,10 +48,10 @@ export default function HeaderBar({
               type="button"
               onClick={onOpenTripLibrary}
               title="Manage All Trips, Duplicate or Reverse Return Route"
-              className="bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-700/80 transition flex items-center gap-1.5"
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
             >
               <svg
-                className="w-4 h-4 text-emerald-400"
+                className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
@@ -68,10 +70,10 @@ export default function HeaderBar({
               type="button"
               onClick={onOpenGmapsSettings}
               title="Configure Optional Google Maps API Key"
-              className="bg-slate-900/90 hover:bg-slate-800 active:scale-95 text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-700/80 transition flex items-center gap-1.5"
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
             >
               <span
-                className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-400 shadow-sm shadow-emerald-400/60' : 'bg-slate-500'}`}
+                className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`}
               />
               <span className="hidden sm:inline">Google Maps</span>
               <span className="sm:hidden">GMaps</span>
@@ -81,7 +83,7 @@ export default function HeaderBar({
               type="button"
               onClick={onCreateNewTrip}
               title="Start a Blank Road Trip"
-              className="bg-indigo-600/90 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl border border-indigo-400/25 shadow-sm transition flex items-center gap-1"
+              className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1"
             >
               <PlusIcon className="w-3.5 h-3.5" />
               <span>New Trip</span>
@@ -91,9 +93,9 @@ export default function HeaderBar({
               type="button"
               onClick={onOpenExportModal}
               title="Export or Import CSV / JSON"
-              className="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 text-xs font-bold px-3 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5"
+              className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -102,6 +104,26 @@ export default function HeaderBar({
               </svg>
               <span className="hidden sm:inline">Sheet / Backup</span>
               <span className="sm:hidden">Sheet</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-amber-300 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <SunIcon className="w-4 h-4" />
+                  <span className="hidden md:inline text-slate-200">Light</span>
+                </>
+              ) : (
+                <>
+                  <MoonIcon className="w-4 h-4 text-indigo-600" />
+                  <span className="hidden md:inline text-slate-700">Dark</span>
+                </>
+              )}
             </button>
           </div>
         </div>

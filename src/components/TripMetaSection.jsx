@@ -25,8 +25,8 @@ export default function TripMetaSection({
   let actualElapsedText = '--:--'
   let actualProgressText = 'No timestamps yet'
   let varianceText = 'Pending'
-  let varianceColorClass = 'text-slate-500'
-  let varianceAccent = 'border-t-slate-700'
+  let varianceColorClass = 'text-slate-400 dark:text-slate-500'
+  let varianceAccent = 'border-t-slate-300 dark:border-t-slate-600'
   let varianceSubText = 'Start driving to track'
 
   if (stampedStarts.length > 0 && stampedReaches.length > 0) {
@@ -40,16 +40,16 @@ export default function TripMetaSection({
     const diff = lastReach - lastRow.plannedReachMins
     if (Math.abs(diff) <= 2) {
       varianceText = 'On Time'
-      varianceColorClass = 'text-emerald-400'
-      varianceAccent = 'border-t-emerald-500/80'
+      varianceColorClass = 'text-emerald-600 dark:text-emerald-400'
+      varianceAccent = 'border-t-emerald-500'
     } else if (diff > 0) {
       varianceText = `+${formatDurationHMM(diff)} behind`
-      varianceColorClass = 'text-amber-400'
-      varianceAccent = 'border-t-amber-500/80'
+      varianceColorClass = 'text-amber-600 dark:text-amber-400'
+      varianceAccent = 'border-t-amber-500'
     } else {
       varianceText = `${formatDurationHMM(Math.abs(diff))} ahead`
-      varianceColorClass = 'text-emerald-400'
-      varianceAccent = 'border-t-emerald-500/80'
+      varianceColorClass = 'text-emerald-600 dark:text-emerald-400'
+      varianceAccent = 'border-t-emerald-500'
     }
     varianceSubText = 'At last completed stop'
   }
@@ -57,7 +57,7 @@ export default function TripMetaSection({
   return (
     <>
       {/* Multi-Day Tabs Bar */}
-      <div className="flex items-center justify-between gap-2 bg-slate-900/75 backdrop-blur-md p-2 rounded-2xl border border-slate-800/80 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/25 overflow-x-auto">
+      <div className="flex items-center justify-between gap-2 bg-white/90 dark:bg-slate-800/80 backdrop-blur-md p-2 rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs overflow-x-auto">
         <div className="flex items-center gap-1.5 flex-nowrap">
           {trip.days.map((d) => {
             const active = d.id === trip.activeDayId
@@ -68,8 +68,8 @@ export default function TripMetaSection({
                 onClick={() => onSwitchDay(d.id)}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${
                   active
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm shadow-emerald-950/60'
-                    : 'bg-slate-800/80 hover:bg-slate-700/80 text-slate-300'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-900/60 dark:hover:bg-slate-700/80 dark:text-slate-300'
                 }`}
               >
                 {d.title}
@@ -81,7 +81,7 @@ export default function TripMetaSection({
           <button
             type="button"
             onClick={onAddNewDay}
-            className="bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-slate-100 border border-slate-700/80 text-xs font-semibold px-3 py-1.5 rounded-xl transition flex items-center gap-1"
+            className="bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 active:scale-95 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition flex items-center gap-1"
           >
             <PlusIcon className="w-3.5 h-3.5 text-emerald-400" />
             <span>Add Day</span>
@@ -91,7 +91,7 @@ export default function TripMetaSection({
               type="button"
               onClick={onDeleteActiveDay}
               title="Delete Current Day"
-              className="bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 text-xs font-semibold px-2.5 py-1.5 rounded-xl transition"
+              className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-800/50 text-xs font-semibold px-2.5 py-1.5 rounded-xl transition"
             >
               Remove Day
             </button>
@@ -100,10 +100,10 @@ export default function TripMetaSection({
       </div>
 
       {/* Trip & Active Day Metadata Card */}
-      <div className="bg-slate-900/75 backdrop-blur-md rounded-2xl shadow-lg shadow-black/25 border border-slate-800/80 ring-1 ring-inset ring-white/5 p-4">
+      <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl shadow-xs border border-slate-200/90 dark:border-slate-700/70 p-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div className="md:col-span-5">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
               Trip Name
             </label>
             <input
@@ -111,11 +111,11 @@ export default function TripMetaSection({
               value={trip.title || ''}
               onChange={(e) => onUpdateTripMeta('title', e.target.value)}
               placeholder="e.g., Jharsuguda to Netarhat"
-              className="w-full text-base sm:text-lg font-bold text-slate-100 bg-slate-950/75 border border-slate-700/80 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 focus:bg-slate-950 placeholder-slate-500 transition"
+              className="w-full text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 placeholder-slate-400 dark:placeholder-slate-500 transition"
             />
           </div>
           <div className="md:col-span-3">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
               Active Day Label
             </label>
             <input
@@ -123,30 +123,30 @@ export default function TripMetaSection({
               value={day.title || ''}
               onChange={(e) => onUpdateDayMeta('title', e.target.value)}
               placeholder="e.g., Day 1"
-              className="w-full text-sm font-semibold text-slate-100 bg-slate-950/75 border border-slate-700/80 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 focus:bg-slate-950 placeholder-slate-500 transition"
+              className="w-full text-sm font-semibold text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 placeholder-slate-400 dark:placeholder-slate-500 transition"
             />
           </div>
           <div className="grid grid-cols-2 md:col-span-4 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                 Day Date
               </label>
               <input
                 type="date"
                 value={day.date || ''}
                 onChange={(e) => onUpdateDayMeta('date', e.target.value)}
-                className="w-full text-sm font-medium text-slate-100 bg-slate-950/75 border border-slate-700/80 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 focus:bg-slate-950 transition"
+                className="w-full text-sm font-medium text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 transition"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                 Departure
               </label>
               <input
                 type="time"
                 value={day.startTime || '06:00'}
                 onChange={(e) => onUpdateDayMeta('startTime', e.target.value)}
-                className="w-full text-sm font-mono font-semibold text-slate-100 bg-slate-950/75 border border-slate-700/80 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 focus:bg-slate-950 transition"
+                className="w-full text-sm font-mono font-semibold text-slate-800 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 focus:bg-white dark:focus:bg-slate-900 transition"
               />
             </div>
           </div>
@@ -155,55 +155,55 @@ export default function TripMetaSection({
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
-        <div className="bg-slate-900/75 backdrop-blur-md rounded-2xl p-3.5 border border-slate-800/80 border-t-2 border-t-sky-500/70 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20">
+        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-sky-500 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Total Distance
           </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-white tabular-nums mt-0.5">
+          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
             {schedule.totalDist} <span className="text-sm font-semibold text-slate-400">km</span>
           </div>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             {schedule.driveCount} drive leg{schedule.driveCount === 1 ? '' : 's'}
           </span>
         </div>
 
-        <div className="bg-slate-900/75 backdrop-blur-md rounded-2xl p-3.5 border border-slate-800/80 border-t-2 border-t-indigo-500/80 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20">
+        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-indigo-500 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Planned Total
           </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-indigo-400 tabular-nums mt-0.5">
+          <div className="text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
             {formatDurationHMM(schedule.totalPlannedMins)}
           </div>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             Drive {formatDurationHMM(schedule.totalDriveMins)} + Stop{' '}
             {formatDurationHMM(schedule.totalStopMins)}
           </span>
         </div>
 
-        <div className="bg-slate-900/75 backdrop-blur-md rounded-2xl p-3.5 border border-slate-800/80 border-t-2 border-t-violet-500/70 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20">
+        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-violet-500 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Planned Arrival
           </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-white tabular-nums mt-0.5">
+          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
             {formatMinsTo12H(schedule.endMins)}
           </div>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
             From {formatMinsTo12H(schedule.startMins)}
           </span>
         </div>
 
-        <div className="bg-slate-900/75 backdrop-blur-md rounded-2xl p-3.5 border border-slate-800/80 border-t-2 border-t-emerald-500/80 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20">
+        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-emerald-500 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Actual Elapsed
           </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-emerald-400 tabular-nums mt-0.5">
+          <div className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
             {actualElapsedText}
           </div>
-          <span className="text-xs text-slate-400">{actualProgressText}</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{actualProgressText}</span>
         </div>
 
         <div
-          className={`col-span-2 lg:col-span-1 bg-slate-900/75 backdrop-blur-md rounded-2xl p-3.5 border border-slate-800/80 border-t-2 ${varianceAccent} ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20`}
+          className={`col-span-2 lg:col-span-1 bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${varianceAccent} shadow-xs`}
         >
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Schedule Variance
@@ -211,24 +211,24 @@ export default function TripMetaSection({
           <div className={`text-xl sm:text-2xl font-extrabold tabular-nums mt-0.5 ${varianceColorClass}`}>
             {varianceText}
           </div>
-          <span className="text-xs text-slate-400">{varianceSubText}</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{varianceSubText}</span>
         </div>
       </div>
 
       {/* Action Bar: View Toggle + Add Leg/Stop Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/75 backdrop-blur-md p-2.5 rounded-2xl border border-slate-800/80 ring-1 ring-inset ring-white/5 shadow-lg shadow-black/20">
-        <div className="inline-flex rounded-xl bg-slate-950/90 p-1 border border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white/95 dark:bg-slate-800/80 backdrop-blur-md p-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs">
+        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900/70 p-1 border border-slate-200 dark:border-slate-700">
           <button
             type="button"
             onClick={() => onSetViewMode('cards')}
             className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
               viewMode === 'cards'
-                ? 'bg-slate-800 text-white shadow-sm border border-slate-700'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             <svg
-              className="w-4 h-4 text-emerald-400"
+              className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
@@ -247,12 +247,12 @@ export default function TripMetaSection({
             onClick={() => onSetViewMode('sheet')}
             className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
               viewMode === 'sheet'
-                ? 'bg-slate-800 text-white shadow-sm border border-slate-700'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             <svg
-              className="w-4 h-4 text-indigo-400"
+              className="w-4 h-4 text-indigo-600 dark:text-indigo-400"
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
@@ -273,7 +273,7 @@ export default function TripMetaSection({
             type="button"
             onClick={onOpenFullDayInGoogleMaps}
             title="Open all stops of this day as a multi-stop route in Google Maps"
-            className="bg-blue-600/90 hover:bg-blue-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-xl border border-blue-400/25 shadow-sm transition flex items-center gap-1.5"
+            className="bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
           >
             <RouteIcon className="w-3.5 h-3.5" />
             <span>Open Full Route</span>
@@ -283,9 +283,9 @@ export default function TripMetaSection({
             type="button"
             onClick={onDuplicateAndReverseTrip}
             title="Duplicate this trip and reverse From/To order for your return journey"
-            className="bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-700/80 transition flex items-center gap-1.5"
+            className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-600 text-xs font-semibold px-2.5 py-2 rounded-xl transition flex items-center gap-1.5"
           >
-            <SwapIcon className="w-3.5 h-3.5 text-emerald-400" />
+            <SwapIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Reverse Return</span>
           </button>
         </div>
