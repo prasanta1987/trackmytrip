@@ -889,9 +889,9 @@ export default function App() {
           />
         )}
 
-        <div className="bg-slate-900/75 border border-dashed border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20 flex flex-col items-center justify-center gap-2.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Add next event to {activeDay.title}
+        <div className="bg-slate-900/60 backdrop-blur-md border border-dashed border-slate-700/75 ring-1 ring-inset ring-white/5 rounded-3xl p-5 sm:p-6 shadow-xl shadow-black/25 flex flex-col items-center justify-center gap-3.5">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400 bg-slate-950/70 border border-slate-800 px-3 py-1 rounded-full">
+            Continue Itinerary • {activeDay.title}
           </span>
           <AddEventButtons onAddRow={handleAddRow} variant="prominent" />
         </div>

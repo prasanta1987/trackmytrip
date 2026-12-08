@@ -11,7 +11,11 @@
 
 body {
   -webkit-tap-highlight-color: transparent;
-  background-color: #020617;
+  background-color: #030712;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(16, 185, 129, 0.12), transparent),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(99, 102, 241, 0.1), transparent);
+  background-attachment: fixed;
   color: #f1f5f9;
   font-family: var(--font-sans);
 }
