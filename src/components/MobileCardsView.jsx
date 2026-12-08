@@ -24,11 +24,13 @@ export default function MobileCardsView({
           <div
             key={r.id}
             className={`rounded-2xl border ${
-              isDrive ? 'bg-white border-slate-200' : 'bg-amber-50/40 border-amber-200'
-            } shadow-sm p-3.5 sm:p-4 transition`}
+              isDrive
+                ? 'bg-slate-900/90 border-slate-800'
+                : 'bg-amber-950/20 border-amber-800/50'
+            } shadow-lg shadow-black/20 p-3.5 sm:p-4 transition`}
           >
             {/* Top Row: Badge, Type & Controls */}
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <span
                   className={`w-6 h-6 rounded-lg ${
@@ -39,17 +41,17 @@ export default function MobileCardsView({
                 </span>
                 <span
                   className={`text-xs font-extrabold uppercase tracking-wider ${
-                    isDrive ? 'text-indigo-700' : 'text-amber-800'
+                    isDrive ? 'text-indigo-300' : 'text-amber-300'
                   }`}
                 >
                   {isDrive ? '🚗 Drive Leg' : '☕ Break / Sightseeing'}
                 </span>
                 {r.actualReach ? (
-                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
                     ✓ Arrived
                   </span>
                 ) : r.actualStart ? (
-                  <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
                     ● En Route
                   </span>
                 ) : null}
@@ -60,7 +62,7 @@ export default function MobileCardsView({
                   type="button"
                   onClick={() => onOpenLegInGoogleMaps(r.id)}
                   title="Open Turn-by-Turn Navigation in Google Maps"
-                  className="px-2 py-1 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition flex items-center gap-1"
+                  className="px-2 py-1 rounded-lg text-xs font-bold bg-blue-950/70 hover:bg-blue-900/80 text-blue-300 border border-blue-800/70 transition flex items-center gap-1"
                 >
                   <span>🗺️ GMaps</span>
                 </button>
@@ -68,7 +70,7 @@ export default function MobileCardsView({
                   type="button"
                   onClick={() => onMoveRow(r.id, -1)}
                   title="Move Up"
-                  className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                  className="p-1 text-slate-400 hover:text-slate-100 rounded"
                 >
                   ↑
                 </button>
@@ -76,7 +78,7 @@ export default function MobileCardsView({
                   type="button"
                   onClick={() => onMoveRow(r.id, 1)}
                   title="Move Down"
-                  className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                  className="p-1 text-slate-400 hover:text-slate-100 rounded"
                 >
                   ↓
                 </button>
@@ -84,7 +86,7 @@ export default function MobileCardsView({
                   type="button"
                   onClick={() => onDeleteRow(r.id)}
                   title="Delete"
-                  className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                  className="p-1 text-slate-400 hover:text-rose-400 rounded"
                 >
                   ✕
                 </button>
@@ -104,8 +106,8 @@ export default function MobileCardsView({
                       onClick={() => onOpenGpsModal(r.id, 'from')}
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition ${
                         hasFromCoords
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                          ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70'
+                          : 'bg-blue-950/70 text-blue-300 border-blue-800/70'
                       }`}
                     >
                       <span>{hasFromCoords ? '📍 GMaps Pinned' : '🗺️ Pick on GMaps'}</span>
@@ -116,7 +118,7 @@ export default function MobileCardsView({
                     placeholder="Start town / landmark..."
                     value={r.from || ''}
                     onChange={(e) => onUpdateRowField(r.id, 'from', e.target.value)}
-                    className="w-full text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full text-sm font-bold text-slate-100 bg-slate-950/80 border border-slate-700 rounded-xl px-2.5 py-1.5 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder-slate-500"
                   />
                 </div>
 
@@ -128,8 +130,8 @@ export default function MobileCardsView({
                       onClick={() => onOpenGpsModal(r.id, 'to')}
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition ${
                         hasCoords
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                          ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70'
+                          : 'bg-blue-950/70 text-blue-300 border-blue-800/70'
                       }`}
                     >
                       <span>{hasCoords ? '📍 GMaps Pinned' : '🗺️ Pick on GMaps'}</span>
@@ -140,7 +142,7 @@ export default function MobileCardsView({
                     placeholder="Destination town / spot..."
                     value={r.to || ''}
                     onChange={(e) => onUpdateRowField(r.id, 'to', e.target.value)}
-                    className="w-full text-sm font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full text-sm font-bold text-slate-100 bg-slate-950/80 border border-slate-700 rounded-xl px-2.5 py-1.5 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder-slate-500"
                   />
                 </div>
 
@@ -156,7 +158,7 @@ export default function MobileCardsView({
                       placeholder="0"
                       value={r.distance !== '' && r.distance != null ? r.distance : ''}
                       onChange={(e) => onUpdateRowField(r.id, 'distance', e.target.value)}
-                      className="w-full font-mono text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                      className="w-full font-mono text-sm font-semibold text-slate-100 bg-slate-950/80 border border-slate-700 rounded-xl px-2.5 py-1.5 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder-slate-500"
                     />
                     {canCalcRoad && (
                       <button
@@ -165,7 +167,7 @@ export default function MobileCardsView({
                           onCalculateOsrmLegDistance(r.id, r.fromLat, r.fromLng, r.lat, r.lng)
                         }
                         title="Fetch road distance & Map ETA"
-                        className="mt-1 w-full text-[10px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg py-0.5 transition"
+                        className="mt-1 w-full text-[10px] font-bold bg-indigo-950/80 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/60 rounded-lg py-0.5 transition"
                       >
                         🛣️ Calc Road &amp; ETA
                       </button>
@@ -182,14 +184,14 @@ export default function MobileCardsView({
                       placeholder="45"
                       value={r.speed !== '' && r.speed != null ? r.speed : ''}
                       onChange={(e) => onUpdateRowField(r.id, 'speed', e.target.value)}
-                      className="w-full font-mono text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                      className="w-full font-mono text-sm font-semibold text-slate-100 bg-slate-950/80 border border-slate-700 rounded-xl px-2.5 py-1.5 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder-slate-500"
                     />
                     {r.mapEtaMins ? (
                       <button
                         type="button"
                         onClick={() => onApplyMapEtaSpeed(r.id)}
                         title={`Tap to set speed from Map ETA (${formatDurationHMM(r.mapEtaMins)})`}
-                        className="mt-1 w-full text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg py-0.5 transition"
+                        className="mt-1 w-full text-[10px] font-bold bg-emerald-950/80 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-700/60 rounded-lg py-0.5 transition"
                       >
                         ↺ Map ETA {formatDurationHMM(r.mapEtaMins)}
                       </button>
@@ -209,8 +211,8 @@ export default function MobileCardsView({
                       onClick={() => onOpenGpsModal(r.id, 'to')}
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition ${
                         hasCoords
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                          ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70'
+                          : 'bg-blue-950/70 text-blue-300 border-blue-800/70'
                       }`}
                     >
                       <span>{hasCoords ? '📍 GMaps Pinned' : '🗺️ Pick on GMaps'}</span>
@@ -221,7 +223,7 @@ export default function MobileCardsView({
                     placeholder="e.g., Breakfast, Fuel, Sightseeing..."
                     value={r.label || ''}
                     onChange={(e) => onUpdateRowField(r.id, 'label', e.target.value)}
-                    className="w-full text-sm font-bold text-slate-900 bg-white border border-amber-200 rounded-xl px-2.5 py-1.5 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    className="w-full text-sm font-bold text-slate-100 bg-slate-950/80 border border-amber-700/60 rounded-xl px-2.5 py-1.5 focus:ring-2 focus:ring-amber-500 focus:outline-none placeholder-slate-500"
                   />
                 </div>
                 <div className="sm:col-span-4">
@@ -231,15 +233,15 @@ export default function MobileCardsView({
                   <DurationInput
                     mins={r.durMins}
                     onCommit={(val) => onUpdateRowField(r.id, 'plannedDurationHMM', val)}
-                    className="w-full font-mono text-sm font-semibold text-slate-900 bg-white border border-amber-200 rounded-xl px-2.5 py-1.5 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    className="w-full font-mono text-sm font-semibold text-slate-100 bg-slate-950/80 border border-amber-700/60 rounded-xl px-2.5 py-1.5 focus:ring-2 focus:ring-amber-500 focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             {/* Bottom Row: Planned Schedule vs Actual GPS Times */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 pt-3 border-t border-slate-100 items-center">
-              <div className="lg:col-span-5 bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 mt-3 pt-3 border-t border-slate-800/80 items-center">
+              <div className="lg:col-span-5 bg-slate-950/60 rounded-xl p-2.5 border border-slate-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs">
                 <div>
                   <div className="flex items-center gap-1 mb-0.5">
                     <span className="text-[10px] font-bold uppercase text-slate-400">
@@ -250,7 +252,7 @@ export default function MobileCardsView({
                         type="button"
                         onClick={() => onUpdateRowField(r.id, 'customPlannedStart', '')}
                         title="Reset to previous arrival time"
-                        className="text-[9px] font-bold text-indigo-600 hover:underline"
+                        className="text-[9px] font-bold text-indigo-400 hover:underline"
                       >
                         ↺ Auto
                       </button>
@@ -260,16 +262,18 @@ export default function MobileCardsView({
                     type="time"
                     value={formatMinsTo24H(r.plannedStartMins)}
                     onChange={(e) => onUpdateRowField(r.id, 'customPlannedStart', e.target.value)}
-                    className={`font-mono font-bold text-slate-900 bg-white border ${
-                      r.customPlannedStart ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-300'
+                    className={`font-mono font-bold text-slate-100 bg-slate-900 border ${
+                      r.customPlannedStart
+                        ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+                        : 'border-slate-700'
                     } rounded-lg px-2 py-1 text-xs sm:text-sm tabular-nums focus:ring-2 focus:ring-indigo-500 focus:outline-none`}
                   />
                 </div>
                 <div className="text-center px-1">
-                  <span className="text-[10px] font-bold uppercase text-indigo-500 block">
+                  <span className="text-[10px] font-bold uppercase text-indigo-400 block">
                     Est. Dur
                   </span>
-                  <span className="font-mono font-extrabold text-indigo-700 bg-indigo-100/80 px-2 py-0.5 rounded">
+                  <span className="font-mono font-extrabold text-indigo-300 bg-indigo-500/20 border border-indigo-500/30 px-2 py-0.5 rounded">
                     {formatDurationHMM(r.durMins)}
                   </span>
                 </div>
@@ -281,21 +285,21 @@ export default function MobileCardsView({
                     type="time"
                     value={formatMinsTo24H(r.plannedReachMins)}
                     onChange={(e) => onUpdateRowField(r.id, 'customPlannedReach', e.target.value)}
-                    className="font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs sm:text-sm tabular-nums focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="font-mono font-bold text-slate-100 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs sm:text-sm tabular-nums focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="lg:col-span-7 bg-emerald-50/50 rounded-xl p-2.5 border border-emerald-200/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+              <div className="lg:col-span-7 bg-emerald-950/25 rounded-xl p-2.5 border border-emerald-800/50 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
                 <div className="flex-1 min-w-[130px]">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold uppercase text-emerald-800">
+                    <span className="text-[10px] font-bold uppercase text-emerald-300">
                       Actual Start
                     </span>
                     <button
                       type="button"
                       onClick={() => onStampNow(r.id, 'actualStart')}
-                      className="bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs transition"
+                      className="bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 border border-slate-600 text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs transition"
                     >
                       📍 Depart Now
                     </button>
@@ -304,13 +308,13 @@ export default function MobileCardsView({
                     type="time"
                     value={r.actualStart || ''}
                     onChange={(e) => onUpdateRowField(r.id, 'actualStart', e.target.value)}
-                    className="w-full font-mono text-xs sm:text-sm font-bold text-slate-900 bg-white border border-emerald-300 rounded-lg px-2 py-1 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    className="w-full font-mono text-xs sm:text-sm font-bold text-slate-100 bg-slate-900 border border-emerald-700/60 rounded-lg px-2 py-1 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="flex-1 min-w-[130px]">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold uppercase text-emerald-800">
+                    <span className="text-[10px] font-bold uppercase text-emerald-300">
                       Actual Reach
                     </span>
                     <button
@@ -325,19 +329,19 @@ export default function MobileCardsView({
                     type="time"
                     value={r.actualReach || ''}
                     onChange={(e) => onUpdateRowField(r.id, 'actualReach', e.target.value)}
-                    className="w-full font-mono text-xs sm:text-sm font-bold text-slate-900 bg-white border border-emerald-300 rounded-lg px-2 py-1 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    className="w-full font-mono text-xs sm:text-sm font-bold text-slate-100 bg-slate-900 border border-emerald-700/60 rounded-lg px-2 py-1 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="text-right min-w-[75px] pl-1">
-                  <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
                     Act. Dur
                   </span>
-                  <span className="font-mono font-extrabold text-sm text-emerald-800 tabular-nums">
+                  <span className="font-mono font-extrabold text-sm text-emerald-300 tabular-nums">
                     {formatDurationHMM(r.actualDurationMins)}
                   </span>
                   {r.actualAvgSpeed && (
-                    <span className="block text-[10px] font-mono text-slate-500">
+                    <span className="block text-[10px] font-mono text-slate-400">
                       {r.actualAvgSpeed} km/h
                     </span>
                   )}

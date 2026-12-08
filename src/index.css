@@ -5,9 +5,14 @@
   --font-mono: "JetBrains Mono", monospace;
 }
 
+:root {
+  color-scheme: dark;
+}
+
 body {
   -webkit-tap-highlight-color: transparent;
-  background-color: #f1f5f9;
+  background-color: #020617;
+  color: #f1f5f9;
   font-family: var(--font-sans);
 }
 
@@ -37,15 +42,15 @@ body {
 }
 
 .sheet-scroll::-webkit-scrollbar-track {
-  background: #e2e8f0;
+  background: #0f172a;
   border-radius: 6px;
 }
 
 .sheet-scroll::-webkit-scrollbar-thumb {
-  background: #94a3b8;
+  background: #334155;
   border-radius: 6px;
 }
 
 .sheet-scroll::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
+  background: #475569;
 }

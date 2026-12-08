@@ -889,8 +889,11 @@ export default function App() {
           />
         )}
 
-        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
-          <AddEventButtons onAddRow={handleAddRow} />
+        <div className="bg-slate-900/75 border border-dashed border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20 flex flex-col items-center justify-center gap-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Add next event to {activeDay.title}
+          </span>
+          <AddEventButtons onAddRow={handleAddRow} variant="prominent" />
         </div>
       </main>
 
