@@ -437,3 +437,122 @@ export function buildSummaryText(trip, day) {
   })
   return lines.join('\n')
 }
+
+function isGenericDayLabel(title) {
+  return !title || /^Day\s+\d+$/i.test(String(title).trim())
+}
+
+function isRowBlank(r) {
+  if (!r) return true
+  if (r.type === 'drive') {
+    return (
+      !r.from &&
+      !r.to &&
+      !r.distance &&
+      !r.actualStart &&
+      !r.actualReach &&
+      r.lat == null &&
+      r.fromLat == null
+    )
+  }
+  return !r.label && !r.actualStart && !r.actualReach && r.lat == null
+}
+
+function mergeRowData(localRow, remoteRow) {
+  if (!localRow) return { ...remoteRow }
+  if (!remoteRow) return { ...localRow }
+  if (localRow.type !== remoteRow.type) {
+    return isRowBlank(localRow) ? { ...remoteRow } : { ...localRow }
+  }
+
+  const merged = {
+    ...remoteRow,
+    ...localRow,
+  }
+
+  // Prefer non-empty strings/numbers from either side (local wins if both set).
+  const stringFields = ['from', 'to', 'label', 'customPlannedStart', 'actualStart', 'actualReach', 'startStampGps', 'reachStampGps']
+  for (const field of stringFields) {
+    merged[field] = localRow[field] || remoteRow[field] || ''
+  }
+
+  const numOrNullFields = ['fromLat', 'fromLng', 'lat', 'lng', 'mapEtaMins']
+  for (const field of numOrNullFields) {
+    merged[field] = localRow[field] ?? remoteRow[field] ?? null
+  }
+
+  if (localRow.type === 'drive') {
+    merged.distance =
+      localRow.distance !== '' && localRow.distance != null
+        ? localRow.distance
+        : remoteRow.distance ?? ''
+    merged.speed =
+      localRow.speed !== '' && localRow.speed != null
+        ? localRow.speed
+        : remoteRow.speed ?? ''
+  } else {
+    merged.plannedDurationMins = localRow.plannedDurationMins || remoteRow.plannedDurationMins || 0
+  }
+
+  return merged
+}
+
+function mergeDayData(localDay, remoteDay) {
+  const remoteRows = remoteDay.rows || []
+  const localRows = localDay.rows || []
+  const localById = new Map(localRows.map((r) => [r.id, r]))
+  const remoteIds = new Set(remoteRows.map((r) => r.id))
+
+  const mergedRemote = remoteRows.map((rr) =>
+    localById.has(rr.id) ? mergeRowData(localById.get(rr.id), rr) : { ...rr }
+  )
+  const localOnly = localRows.filter((lr) => !remoteIds.has(lr.id) && !isRowBlank(lr))
+  const combinedRows = [...mergedRemote, ...localOnly]
+
+  return {
+    ...remoteDay,
+    ...localDay,
+    title:
+      isGenericDayLabel(localDay.title) && !isGenericDayLabel(remoteDay.title)
+        ? remoteDay.title
+        : localDay.title || remoteDay.title,
+    date: localDay.date || remoteDay.date || '',
+    startTime:
+      localDay.startTime && localDay.startTime !== '06:00'
+        ? localDay.startTime
+        : remoteDay.startTime || localDay.startTime || '06:00',
+    rows: combinedRows.length > 0 ? combinedRows : remoteRows,
+  }
+}
+
+/**
+ * Merge local and remote versions of the same trip into one unified trip,
+ * preserving days, stops, coordinates, and actual timestamps from both devices.
+ */
+export function mergeTrips(localTrip, remoteTrip) {
+  if (!localTrip) return normalizeTrip(remoteTrip)
+  if (!remoteTrip) return normalizeTrip(localTrip)
+
+  const localDays = localTrip.days || []
+  const remoteDays = remoteTrip.days || []
+  const localById = new Map(localDays.map((d) => [d.id, d]))
+  const remoteIds = new Set(remoteDays.map((d) => d.id))
+
+  const mergedRemoteDays = remoteDays.map((rd) =>
+    localById.has(rd.id) ? mergeDayData(localById.get(rd.id), rd) : { ...rd }
+  )
+  const localOnlyDays = localDays.filter((ld) => !remoteIds.has(ld.id))
+  const days = [...mergedRemoteDays, ...localOnlyDays]
+
+  const mergedTitle =
+    localTrip.title && localTrip.title !== 'My Road Trip'
+      ? localTrip.title
+      : remoteTrip.title || localTrip.title || 'My Road Trip'
+
+  return normalizeTrip({
+    id: remoteTrip.id || localTrip.id,
+    title: mergedTitle,
+    activeDayId: localTrip.activeDayId || remoteTrip.activeDayId || days[0]?.id,
+    days,
+  })
+}

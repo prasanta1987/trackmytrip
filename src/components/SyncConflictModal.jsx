@@ -189,9 +189,10 @@ export default function SyncConflictModal({
                         type="button"
                         disabled={isBusy}
                         onClick={() => onResolveKeepBoth(conflict)}
+                        title="Merge local and remote days, stops, and timestamps into this trip"
                         className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-2xs transition disabled:opacity-60"
                       >
-                        Keep Both (Save Mine as Copy)
+                        Keep Both (Merge into Trip)
                       </button>
                     )}
 

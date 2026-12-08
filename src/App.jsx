@@ -46,6 +46,7 @@ import {
   createSampleTrip,
   exportCsvContent,
   GMAPS_KEY_STORAGE,
+  mergeTrips,
   normalizeTrip,
   parseCsvRows,
   propagateDestinationToFollowingRows,
@@ -1411,30 +1412,25 @@ export default function App() {
   function handleResolveKeepBoth(conflict) {
     if (!conflict.localTrip || !conflict.remoteTrip) return
     const id = conflict.tripId
-    const copyId = `trip-${Date.now()}`
-    const localCopy = normalizeTrip({
-      ...conflict.localTrip,
-      id: copyId,
-      title: `${conflict.localTrip.title || 'My Road Trip'} (Device Copy)`,
-    })
+    const mergedTrip = mergeTrips(conflict.localTrip, conflict.remoteTrip)
 
     setAppState((prev) => ({
       ...prev,
-      trips: [
-        localCopy,
-        ...prev.trips.map((t) => (t.id === id ? conflict.remoteTrip : t)),
-      ],
+      trips: prev.trips.map((t) => (t.id === id ? mergedTrip : t)),
+      activeTripId: prev.activeTripId || id,
     }))
     setSyncMeta((prev) => ({
-      dirtyTripIds: [
-        ...prev.dirtyTripIds.filter((dId) => dId !== id),
-        copyId,
-      ],
+      dirtyTripIds: prev.dirtyTripIds.includes(id)
+        ? prev.dirtyTripIds
+        : [...prev.dirtyTripIds, id],
       deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
       syncedVersions: { ...prev.syncedVersions, [id]: conflict.remoteSyncRev },
     }))
     setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
-    showToast('Kept remote trip and saved your edits as a separate copy! Click Save to upload copy.', 'success')
+    showToast(
+      'Merged local & Firebase data into this trip! Click ↑ Save to sync.',
+      'success'
+    )
   }
 
   async function handlePushSafeOnly() {
