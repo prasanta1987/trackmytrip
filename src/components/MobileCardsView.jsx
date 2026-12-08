@@ -20,6 +20,12 @@ export default function MobileCardsView({
         const hasFromCoords = r.fromLat != null && r.fromLng != null
         const hasCoords = r.lat != null && r.lng != null
         const canCalcRoad = isDrive && hasFromCoords && hasCoords
+        const mapImpliedSpeed =
+          isDrive && r.mapEtaMins && r.distance
+            ? Math.max(5, Math.round(r.distance / (r.mapEtaMins / 60)))
+            : null
+        const isCustomSpeedDifferent =
+          mapImpliedSpeed !== null && Number(r.speed) !== mapImpliedSpeed
 
         const cardAccent = r.actualReach
           ? 'border-l-emerald-500'
@@ -209,15 +215,19 @@ export default function MobileCardsView({
                       onChange={(e) => onUpdateRowField(r.id, 'speed', e.target.value)}
                       className="w-full font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 focus:outline-none placeholder-slate-400 dark:placeholder-slate-500 transition"
                     />
-                    {r.mapEtaMins ? (
+                    {isCustomSpeedDifferent ? (
                       <button
                         type="button"
                         onClick={() => onApplyMapEtaSpeed(r.id)}
-                        title={`Tap to set speed from Map ETA (${formatDurationHMM(r.mapEtaMins)})`}
+                        title={`Tap to set Avg km/h to Map ETA speed (${mapImpliedSpeed} km/h)`}
                         className="mt-1.5 w-full text-[10px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/30 rounded-lg py-1 transition"
                       >
-                        ↺ Map ETA {formatDurationHMM(r.mapEtaMins)}
+                        ↺ Use Map ETA ({mapImpliedSpeed} km/h)
                       </button>
+                    ) : r.mapEtaMins ? (
+                      <div className="mt-1.5 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500 py-1">
+                        Map ETA: {formatDurationHMM(r.mapEtaMins)}
+                      </div>
                     ) : null}
                   </div>
                 </div>

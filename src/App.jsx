@@ -650,7 +650,10 @@ export default function App() {
           ...r,
           distance: result.km,
           mapEtaMins: result.etaMins,
-          speed: result.estimated ? r.speed || result.impliedSpeed : result.impliedSpeed,
+          speed:
+            r.speed !== '' && r.speed != null && Number(r.speed) > 0
+              ? r.speed
+              : result.impliedSpeed,
         }
       }),
     }))
