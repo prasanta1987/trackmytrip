@@ -600,19 +600,14 @@ export default function App() {
         }
       } else if (field === 'customPlannedReach') {
         const reachMins = parseTimeToMins(value)
-        if (reachMins === null) {
-          if (rowIdx > 0) row.customPlannedStart = ''
-        } else {
-          const durMins = computeSchedule(day).rows[rowIdx]?.durMins || 0
-          const backCalcStart24 = formatMinsTo24H(reachMins - durMins)
-          if (rowIdx === 0) {
-            nextStartTime = backCalcStart24
-            if (row.customPlannedStart) {
-              row.customPlannedStart = backCalcStart24
-            }
-          } else {
-            row.customPlannedStart = backCalcStart24
+        if (reachMins !== null) {
+          const schedRows = computeSchedule(day).rows
+          let cursorMins = reachMins
+          for (let i = rowIdx; i >= 0; i--) {
+            cursorMins -= schedRows[i]?.durMins || 0
+            nextRows[i].customPlannedStart = ''
           }
+          nextStartTime = formatMinsTo24H(cursorMins)
         }
       } else {
         row[field] = value
