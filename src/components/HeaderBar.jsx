@@ -9,12 +9,14 @@ export default function HeaderBar({
   authLoading,
   pageView,
   unsavedCount,
+  conflictCount = 0,
   syncStatus,
   onToggleTheme,
   onGoHome,
   onSignIn,
   onSignOut,
   onCloudSave,
+  onOpenConflicts,
   onCloudPull,
   onSwitchTrip,
   onOpenTripLibrary,
@@ -149,26 +151,42 @@ export default function HeaderBar({
 
             {authUser ? (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onCloudSave}
-                  disabled={isSaving || isLoading}
-                  title={
-                    hasUnsaved
-                      ? `Save ${unsavedCount} pending change(s) to Firebase`
-                      : 'All trips saved to Firebase'
-                  }
-                  className={`${
-                    hasUnsaved
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
-                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-700/60'
-                  } active:scale-95 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 disabled:opacity-60`}
-                >
-                  <CloudSaveIcon className="w-4 h-4" />
-                  <span>
-                    {isSaving ? 'Saving...' : hasUnsaved ? `Save (${unsavedCount})` : 'Saved'}
-                  </span>
-                </button>
+                {conflictCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={onOpenConflicts}
+                    disabled={isSaving || isLoading}
+                    title={`${conflictCount} sync conflict(s) between this device and Firebase`}
+                    className="bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <span>⇄ Conflict ({conflictCount})</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onCloudSave}
+                    disabled={isSaving || isLoading}
+                    title={
+                      hasUnsaved
+                        ? `Push ${unsavedCount} outgoing change(s) to Firebase`
+                        : 'All trips synced with Firebase'
+                    }
+                    className={`${
+                      hasUnsaved
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-xs'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-700/60'
+                    } active:scale-95 text-xs font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 disabled:opacity-60`}
+                  >
+                    <CloudSaveIcon className="w-4 h-4" />
+                    <span>
+                      {isSaving
+                        ? 'Saving...'
+                        : hasUnsaved
+                          ? `↑ Save (${unsavedCount})`
+                          : '✓ Synced'}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

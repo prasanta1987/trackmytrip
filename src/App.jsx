@@ -13,13 +13,15 @@ import HeaderBar from './components/HeaderBar'
 import MobileCardsView from './components/MobileCardsView'
 import SignedOutLanding from './components/SignedOutLanding'
 import SpreadsheetView from './components/SpreadsheetView'
+import SyncConflictModal from './components/SyncConflictModal'
 import ToastContainer from './components/ToastContainer'
 import TripMetaSection from './components/TripMetaSection'
 import TripsLandingPage from './components/TripsLandingPage'
 import { auth } from './firebase'
 import {
+  checkCloudConflictsForDirty,
+  commitCloudTripChanges,
   fetchCloudTrips,
-  saveCloudTripChanges,
   signInWithGoogle,
   signOutCloud,
 } from './services/cloudSync'
@@ -69,7 +71,7 @@ function createEmptyAppState() {
 }
 
 function loadUserSyncMeta(uid) {
-  if (!uid) return { dirtyTripIds: [], deletedTripIds: [] }
+  if (!uid) return { dirtyTripIds: [], deletedTripIds: [], syncedVersions: {} }
   try {
     const raw = localStorage.getItem(getUserSyncKey(uid))
     if (raw) {
@@ -77,12 +79,16 @@ function loadUserSyncMeta(uid) {
       return {
         dirtyTripIds: Array.isArray(parsed.dirtyTripIds) ? parsed.dirtyTripIds : [],
         deletedTripIds: Array.isArray(parsed.deletedTripIds) ? parsed.deletedTripIds : [],
+        syncedVersions:
+          parsed.syncedVersions && typeof parsed.syncedVersions === 'object'
+            ? parsed.syncedVersions
+            : {},
       }
     }
   } catch {
     // Ignore parse errors.
   }
-  return { dirtyTripIds: [], deletedTripIds: [] }
+  return { dirtyTripIds: [], deletedTripIds: [], syncedVersions: {} }
 }
 
 function loadUserAppState(uid) {
@@ -113,7 +119,13 @@ function loadUserAppState(uid) {
 
 export default function App() {
   const [appState, setAppState] = useState(createEmptyAppState)
-  const [syncMeta, setSyncMeta] = useState({ dirtyTripIds: [], deletedTripIds: [] })
+  const [syncMeta, setSyncMeta] = useState({
+    dirtyTripIds: [],
+    deletedTripIds: [],
+    syncedVersions: {},
+  })
+  const [syncConflicts, setSyncConflicts] = useState([])
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false)
   const [authUser, setAuthUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [pageView, setPageView] = useState('home')
@@ -207,6 +219,7 @@ export default function App() {
   const markTripDirty = useCallback((tripId) => {
     if (!tripId) return
     setSyncMeta((prev) => ({
+      ...prev,
       dirtyTripIds: prev.dirtyTripIds.includes(tripId)
         ? prev.dirtyTripIds
         : [...prev.dirtyTripIds, tripId],
@@ -217,6 +230,7 @@ export default function App() {
   const markTripDeleted = useCallback((tripId) => {
     if (!tripId) return
     setSyncMeta((prev) => ({
+      ...prev,
       dirtyTripIds: prev.dirtyTripIds.filter((id) => id !== tripId),
       deletedTripIds: prev.deletedTripIds.includes(tripId)
         ? prev.deletedTripIds
@@ -229,30 +243,77 @@ export default function App() {
       if (!uid) return
       setSyncStatus('loading')
       try {
-        const cloudTrips = await fetchCloudTrips(uid)
+        const cloudItems = await fetchCloudTrips(uid)
         const current = appStateRef.current
         const meta = syncMetaRef.current
         const dirtySet = new Set(meta.dirtyTripIds)
         const deletedSet = new Set(meta.deletedTripIds)
+        const syncedVersions = meta.syncedVersions || {}
 
         const localById = new Map(current.trips.map((t) => [t.id, t]))
-        const cloudIds = new Set(cloudTrips.map((t) => t.id))
+        const cloudIds = new Set(cloudItems.map((item) => item.trip.id))
+        const nextSyncedVersions = { ...syncedVersions }
+        const detectedConflicts = []
+        const mergedCloud = []
+        let fastForwardedCount = 0
 
-        const mergedCloud = cloudTrips
-          .filter((ct) => !deletedSet.has(ct.id))
-          .map((ct) => (dirtySet.has(ct.id) && localById.has(ct.id) ? localById.get(ct.id) : ct))
+        for (const item of cloudItems) {
+          const { trip: cloudTrip, syncRev, updatedAtMs } = item
+          const id = cloudTrip.id
+          const isDirty = dirtySet.has(id)
+          const isDeleted = deletedSet.has(id)
+          const baseRev = syncedVersions[id] || null
 
+          if (!isDirty && !isDeleted) {
+            if (baseRev !== syncRev) fastForwardedCount++
+            nextSyncedVersions[id] = syncRev
+            mergedCloud.push(cloudTrip)
+          } else {
+            // Local has outgoing edits/delete: only conflict if remote also changed since baseRev.
+            if (baseRev !== syncRev) {
+              detectedConflicts.push({
+                tripId: id,
+                kind: isDeleted ? 'deleted-locally-modified-remotely' : 'modified-both',
+                isLocalDeleted: isDeleted,
+                localTrip: isDeleted ? null : localById.get(id) || null,
+                remoteTrip: cloudTrip,
+                remoteSyncRev: syncRev,
+                remoteUpdatedAtMs: updatedAtMs,
+              })
+            }
+            if (!isDeleted && localById.has(id)) {
+              mergedCloud.push(localById.get(id))
+            }
+          }
+        }
+
+        // Check for trips edited locally whose remote doc was deleted by another device.
         const localOnly = current.trips.filter((lt) => !cloudIds.has(lt.id))
+        for (const lt of localOnly) {
+          if (syncedVersions[lt.id]) {
+            detectedConflicts.push({
+              tripId: lt.id,
+              kind: 'deleted-remotely',
+              isLocalDeleted: false,
+              localTrip: lt,
+              remoteTrip: null,
+              remoteSyncRev: null,
+              remoteUpdatedAtMs: 0,
+            })
+          }
+        }
+
         const nextTrips = [...localOnly, ...mergedCloud]
 
-        if (localOnly.length > 0) {
-          setSyncMeta((prev) => ({
-            ...prev,
-            dirtyTripIds: Array.from(
-              new Set([...prev.dirtyTripIds, ...localOnly.map((t) => t.id)])
-            ),
-          }))
-        }
+        setSyncMeta((prev) => ({
+          ...prev,
+          dirtyTripIds: Array.from(
+            new Set([...prev.dirtyTripIds, ...localOnly.map((t) => t.id)])
+          ),
+          syncedVersions: nextSyncedVersions,
+        }))
+
+        setSyncConflicts(detectedConflicts)
 
         setAppState((prev) => ({
           ...prev,
@@ -262,12 +323,22 @@ export default function App() {
             : nextTrips[0]?.id || null,
         }))
 
-        if (!silent) {
+        if (detectedConflicts.length > 0) {
           showToast(
-            cloudTrips.length > 0
-              ? `Loaded ${cloudTrips.length} trip(s) from Firebase`
+            `⇄ ${detectedConflicts.length} sync conflict${detectedConflicts.length === 1 ? '' : 's'} detected! Review incoming vs outgoing changes.`,
+            'error'
+          )
+          if (!silent) {
+            setIsSyncModalOpen(true)
+          }
+        } else if (!silent) {
+          showToast(
+            cloudItems.length > 0
+              ? fastForwardedCount > 0
+                ? `Pulled ${fastForwardedCount} updated trip(s) from Firebase`
+                : `All ${cloudItems.length} trip(s) up to date`
               : 'No saved trips in Firebase yet.',
-            cloudTrips.length > 0 ? 'success' : 'info'
+            cloudItems.length > 0 ? 'success' : 'info'
           )
         }
       } catch (err) {
@@ -292,15 +363,20 @@ export default function App() {
         syncMetaRef.current = userSync
         setAppState(userState)
         setSyncMeta(userSync)
+        setSyncConflicts([])
+        setIsSyncModalOpen(false)
         setPageView('home')
         void pullCloudTrips(user.uid, { silent: true })
       } else if (!user) {
         loadedUidRef.current = null
         const empty = createEmptyAppState()
+        const emptySync = { dirtyTripIds: [], deletedTripIds: [], syncedVersions: {} }
         appStateRef.current = empty
-        syncMetaRef.current = { dirtyTripIds: [], deletedTripIds: [] }
+        syncMetaRef.current = emptySync
         setAppState(empty)
-        setSyncMeta({ dirtyTripIds: [], deletedTripIds: [] })
+        setSyncMeta(emptySync)
+        setSyncConflicts([])
+        setIsSyncModalOpen(false)
         setPageView('home')
       }
     })
@@ -1200,20 +1276,51 @@ export default function App() {
       await handleSignIn()
       return
     }
+    if (syncConflicts.length > 0) {
+      setIsSyncModalOpen(true)
+      return
+    }
     const unsavedTotal = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
     if (unsavedTotal === 0) {
       showToast('All trips are already saved in Firebase', 'info')
       return
     }
+
     setSyncStatus('saving')
     try {
-      const opCount = await saveCloudTripChanges(
+      const conflicts = await checkCloudConflictsForDirty(
+        authUser.uid,
+        appState.trips,
+        syncMeta.dirtyTripIds,
+        syncMeta.deletedTripIds,
+        syncMeta.syncedVersions
+      )
+
+      if (conflicts.length > 0) {
+        setSyncConflicts(conflicts)
+        setIsSyncModalOpen(true)
+        showToast(
+          `⇄ ${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} found! Choose whether to keep your edits or accept Firebase updates.`,
+          'error'
+        )
+        return
+      }
+
+      const { opCount, newSyncRevs } = await commitCloudTripChanges(
         authUser.uid,
         appState.trips,
         syncMeta.dirtyTripIds,
         syncMeta.deletedTripIds
       )
-      setSyncMeta({ dirtyTripIds: [], deletedTripIds: [] })
+
+      setSyncMeta((prev) => {
+        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
+        prev.deletedTripIds.forEach((delId) => {
+          delete nextVersions[delId]
+        })
+        return { dirtyTripIds: [], deletedTripIds: [], syncedVersions: nextVersions }
+      })
+
       showToast(
         `Saved ${opCount} change${opCount === 1 ? '' : 's'} to Firebase Firestore!`,
         'success'
@@ -1228,12 +1335,159 @@ export default function App() {
     }
   }
 
+  function handleResolveAcceptRemote(conflict) {
+    const id = conflict.tripId
+    if (conflict.remoteTrip) {
+      setAppState((prev) => {
+        const exists = prev.trips.some((t) => t.id === id)
+        const nextTrips = exists
+          ? prev.trips.map((t) => (t.id === id ? conflict.remoteTrip : t))
+          : [conflict.remoteTrip, ...prev.trips]
+        return {
+          ...prev,
+          trips: nextTrips,
+          activeTripId: prev.activeTripId || conflict.remoteTrip.id,
+        }
+      })
+      setSyncMeta((prev) => ({
+        dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
+        deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+        syncedVersions: { ...prev.syncedVersions, [id]: conflict.remoteSyncRev },
+      }))
+    } else {
+      // Remote deleted it -> discard local copy as well.
+      setAppState((prev) => {
+        const remaining = prev.trips.filter((t) => t.id !== id)
+        return {
+          ...prev,
+          trips: remaining,
+          activeTripId: prev.activeTripId === id ? remaining[0]?.id || null : prev.activeTripId,
+        }
+      })
+      setSyncMeta((prev) => {
+        const nextVersions = { ...prev.syncedVersions }
+        delete nextVersions[id]
+        return {
+          dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
+          deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+          syncedVersions: nextVersions,
+        }
+      })
+    }
+
+    setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
+    showToast('Accepted remote version from Firebase', 'success')
+  }
+
+  async function handleResolveKeepLocal(conflict) {
+    if (!authUser) return
+    const id = conflict.tripId
+    setSyncStatus('saving')
+    try {
+      const { newSyncRevs } = await commitCloudTripChanges(
+        authUser.uid,
+        appState.trips,
+        conflict.isLocalDeleted ? [] : [id],
+        conflict.isLocalDeleted ? [id] : []
+      )
+      setSyncMeta((prev) => {
+        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
+        if (conflict.isLocalDeleted) delete nextVersions[id]
+        return {
+          dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
+          deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+          syncedVersions: nextVersions,
+        }
+      })
+      setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
+      showToast('Pushed this device version to Firebase', 'success')
+    } catch (err) {
+      showToast(err?.message || 'Failed to push local version', 'error')
+    } finally {
+      setSyncStatus('idle')
+    }
+  }
+
+  function handleResolveKeepBoth(conflict) {
+    if (!conflict.localTrip || !conflict.remoteTrip) return
+    const id = conflict.tripId
+    const copyId = `trip-${Date.now()}`
+    const localCopy = normalizeTrip({
+      ...conflict.localTrip,
+      id: copyId,
+      title: `${conflict.localTrip.title || 'My Road Trip'} (Device Copy)`,
+    })
+
+    setAppState((prev) => ({
+      ...prev,
+      trips: [
+        localCopy,
+        ...prev.trips.map((t) => (t.id === id ? conflict.remoteTrip : t)),
+      ],
+    }))
+    setSyncMeta((prev) => ({
+      dirtyTripIds: [
+        ...prev.dirtyTripIds.filter((dId) => dId !== id),
+        copyId,
+      ],
+      deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+      syncedVersions: { ...prev.syncedVersions, [id]: conflict.remoteSyncRev },
+    }))
+    setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
+    showToast('Kept remote trip and saved your edits as a separate copy! Click Save to upload copy.', 'success')
+  }
+
+  async function handlePushSafeOnly() {
+    if (!authUser) return
+    const conflictIds = new Set(syncConflicts.map((c) => c.tripId))
+    const safeDirty = syncMeta.dirtyTripIds.filter((id) => !conflictIds.has(id))
+    const safeDeleted = syncMeta.deletedTripIds.filter((id) => !conflictIds.has(id))
+    if (safeDirty.length + safeDeleted.length === 0) return
+
+    setSyncStatus('saving')
+    try {
+      const { opCount, newSyncRevs } = await commitCloudTripChanges(
+        authUser.uid,
+        appState.trips,
+        safeDirty,
+        safeDeleted
+      )
+      setSyncMeta((prev) => {
+        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
+        safeDeleted.forEach((delId) => {
+          delete nextVersions[delId]
+        })
+        return {
+          dirtyTripIds: prev.dirtyTripIds.filter((id) => conflictIds.has(id)),
+          deletedTripIds: prev.deletedTripIds.filter((id) => conflictIds.has(id)),
+          syncedVersions: nextVersions,
+        }
+      })
+      showToast(`Saved ${opCount} non-conflicting change(s) to Firebase!`, 'success')
+    } catch (err) {
+      showToast(err?.message || 'Failed to save changes', 'error')
+    } finally {
+      setSyncStatus('idle')
+    }
+  }
+
   async function handleCloudPull() {
     if (!authUser) return
     await pullCloudTrips(authUser.uid, { silent: false })
   }
 
   const unsavedCount = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
+  const conflictTripIds = useMemo(
+    () => syncConflicts.map((c) => c.tripId),
+    [syncConflicts]
+  )
+  const safeOutgoingCount = useMemo(() => {
+    const cSet = new Set(conflictTripIds)
+    return (
+      syncMeta.dirtyTripIds.filter((id) => !cSet.has(id)).length +
+      syncMeta.deletedTripIds.filter((id) => !cSet.has(id)).length
+    )
+  }, [syncMeta.dirtyTripIds, syncMeta.deletedTripIds, conflictTripIds])
 
   const editingGpsRow = useMemo(
     () => activeDay?.rows?.find((r) => r.id === gpsModalState.rowId) || null,
@@ -1253,12 +1507,14 @@ export default function App() {
         authLoading={authLoading}
         pageView={pageView}
         unsavedCount={unsavedCount}
+        conflictCount={syncConflicts.length}
         syncStatus={syncStatus}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onGoHome={handleGoHome}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
         onCloudSave={handleCloudSave}
+        onOpenConflicts={() => setIsSyncModalOpen(true)}
         onCloudPull={handleCloudPull}
         onSwitchTrip={handleSwitchTrip}
         onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
@@ -1275,6 +1531,7 @@ export default function App() {
           trips={appState.trips}
           dirtyTripIds={syncMeta.dirtyTripIds}
           deletedTripIds={syncMeta.deletedTripIds}
+          conflictTripIds={conflictTripIds}
           syncStatus={syncStatus}
           onOpenTrip={handleOpenTrip}
           onCreateNewTrip={handleCreateNewTrip}
@@ -1282,6 +1539,7 @@ export default function App() {
           onDeleteTrip={(trip) => handleDeleteTrip(trip)}
           onLoadSampleTrip={handleResetToSampleTrip}
           onCloudSave={handleCloudSave}
+          onOpenConflicts={() => setIsSyncModalOpen(true)}
           onCloudPull={handleCloudPull}
           onOpenImportModal={() => setIsExportOpen(true)}
         />
@@ -1410,6 +1668,18 @@ export default function App() {
         tone={confirmDialog?.tone}
         onConfirm={() => confirmDialog?.onConfirm?.()}
         onCancel={() => setConfirmDialog(null)}
+      />
+
+      <SyncConflictModal
+        isOpen={isSyncModalOpen}
+        conflicts={syncConflicts}
+        safeOutgoingCount={safeOutgoingCount}
+        isBusy={syncStatus !== 'idle'}
+        onClose={() => setIsSyncModalOpen(false)}
+        onResolveAcceptRemote={handleResolveAcceptRemote}
+        onResolveKeepLocal={handleResolveKeepLocal}
+        onResolveKeepBoth={handleResolveKeepBoth}
+        onPushSafeOnly={handlePushSafeOnly}
       />
     </>
   )

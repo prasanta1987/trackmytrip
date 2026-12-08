@@ -37,6 +37,7 @@ export default function TripsLandingPage({
   trips,
   dirtyTripIds,
   deletedTripIds,
+  conflictTripIds = [],
   syncStatus,
   onOpenTrip,
   onCreateNewTrip,
@@ -44,10 +45,12 @@ export default function TripsLandingPage({
   onDeleteTrip,
   onLoadSampleTrip,
   onCloudSave,
+  onOpenConflicts,
   onCloudPull,
   onOpenImportModal,
 }) {
   const dirtySet = new Set(dirtyTripIds)
+  const conflictSet = new Set(conflictTripIds)
   const unsavedCount = dirtyTripIds.length + deletedTripIds.length
   const isSaving = syncStatus === 'saving'
   const isLoading = syncStatus === 'loading'
@@ -96,17 +99,26 @@ export default function TripsLandingPage({
               Import / Backup
             </button>
 
-            {unsavedCount > 0 && (
+            {conflictTripIds.length > 0 ? (
+              <button
+                type="button"
+                onClick={onOpenConflicts}
+                disabled={isSaving || isLoading}
+                className="bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <span>⇄ Review Conflicts ({conflictTripIds.length})</span>
+              </button>
+            ) : unsavedCount > 0 ? (
               <button
                 type="button"
                 onClick={onCloudSave}
                 disabled={isSaving || isLoading}
-                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
+                className="bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
               >
                 <CloudSaveIcon className="w-4 h-4" />
-                <span>{isSaving ? 'Saving...' : `Save (${unsavedCount})`}</span>
+                <span>{isSaving ? 'Saving...' : `↑ Save (${unsavedCount})`}</span>
               </button>
-            )}
+            ) : null}
 
             <button
               type="button"
@@ -202,6 +214,7 @@ export default function TripsLandingPage({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {summaries.map(({ trip, meta }) => {
+              const isConflict = conflictSet.has(trip.id)
               const isDirty = dirtySet.has(trip.id)
               return (
                 <article
@@ -218,15 +231,25 @@ export default function TripsLandingPage({
                           {meta.firstDate ? `Starts ${meta.firstDate}` : 'No date set'}
                         </p>
                       </div>
-                      <span
-                        className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                          isDirty
-                            ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
-                        }`}
-                      >
-                        {isDirty ? 'Unsaved' : 'Saved'}
-                      </span>
+                      {isConflict ? (
+                        <button
+                          type="button"
+                          onClick={onOpenConflicts}
+                          className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 hover:underline"
+                        >
+                          ⇄ Conflict
+                        </button>
+                      ) : (
+                        <span
+                          className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            isDirty
+                              ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                          }`}
+                        >
+                          {isDirty ? '↑ Outgoing' : '✓ Synced'}
+                        </span>
+                      )}
                     </div>
 
                     <div className="bg-slate-50 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/60 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
