@@ -1,7 +1,12 @@
 import { onAuthStateChanged } from 'firebase/auth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddEventButtons from './components/AddEventButtons'
-import { ExportModal, GmapsSettingsModal, TripLibraryModal } from './components/AppModals'
+import {
+  ConfirmModal,
+  ExportModal,
+  GmapsSettingsModal,
+  TripLibraryModal,
+} from './components/AppModals'
 import GpsModal from './components/GpsModal'
 import GpsTelemetryBar from './components/GpsTelemetryBar'
 import HeaderBar from './components/HeaderBar'
@@ -147,6 +152,7 @@ export default function App() {
   const [isTripLibraryOpen, setIsTripLibraryOpen] = useState(false)
   const [isExportOpen, setIsExportOpen] = useState(false)
   const [isGmapsSettingsOpen, setIsGmapsSettingsOpen] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState(null)
 
   const appStateRef = useRef(appState)
   const syncMetaRef = useRef(syncMeta)
@@ -744,16 +750,26 @@ export default function App() {
 
   function handleDeleteActiveDay() {
     if (activeTrip.days.length <= 1) return
-    if (!window.confirm(`Remove "${activeDay.title}" from this trip?`)) return
-    updateActiveTrip((trip) => {
-      const remaining = trip.days.filter((d) => d.id !== activeDay.id)
-      return {
-        ...trip,
-        days: remaining,
-        activeDayId: remaining[0].id,
-      }
+    const targetDayId = activeDay.id
+    const targetDayTitle = activeDay.title
+    setConfirmDialog({
+      title: 'Remove Day?',
+      description: `Remove "${targetDayTitle}" and all its legs/stops from this trip?`,
+      confirmLabel: 'Remove Day',
+      tone: 'danger',
+      onConfirm: () => {
+        updateActiveTrip((trip) => {
+          const remaining = trip.days.filter((d) => d.id !== targetDayId)
+          return {
+            ...trip,
+            days: remaining,
+            activeDayId: remaining[0].id,
+          }
+        })
+        setConfirmDialog(null)
+        showToast('Day removed', 'info')
+      },
     })
-    showToast('Day removed', 'info')
   }
 
   function handleDuplicateAndReverseTrip(sourceTrip = activeTrip) {
@@ -781,22 +797,32 @@ export default function App() {
 
   function handleDeleteTrip(targetTrip = activeTrip) {
     if (!targetTrip) return
-    if (!window.confirm(`Delete "${targetTrip.title}"?`)) return
     const deletedId = targetTrip.id
-    setAppState((prev) => {
-      const remaining = prev.trips.filter((t) => t.id !== deletedId)
-      return {
-        ...prev,
-        trips: remaining,
-        activeTripId: remaining[0]?.id || null,
-      }
+    const deletedTitle = targetTrip.title || 'Untitled Trip'
+    setConfirmDialog({
+      title: 'Delete Trip?',
+      description: `Delete "${deletedTitle}"? It will be removed from this view now and deleted from Firebase when you click Save.`,
+      confirmLabel: 'Delete Trip',
+      tone: 'danger',
+      onConfirm: () => {
+        const remainingCount = appStateRef.current.trips.filter((t) => t.id !== deletedId).length
+        setAppState((prev) => {
+          const remaining = prev.trips.filter((t) => t.id !== deletedId)
+          return {
+            ...prev,
+            trips: remaining,
+            activeTripId: remaining[0]?.id || null,
+          }
+        })
+        if (remainingCount === 0) {
+          setPageView('home')
+        }
+        markTripDeleted(deletedId)
+        setIsExportOpen(false)
+        setConfirmDialog(null)
+        showToast('Trip deleted locally (click Save to sync deletion)', 'info')
+      },
     })
-    if (appStateRef.current.trips.length <= 1) {
-      setPageView('home')
-    }
-    markTripDeleted(deletedId)
-    setIsExportOpen(false)
-    showToast('Trip deleted locally (click Save to sync deletion)', 'info')
   }
 
   function handleUpdateTripMeta(field, value) {
@@ -855,11 +881,45 @@ export default function App() {
   }
 
   function handleDeleteRow(rowId) {
-    updateActiveDay((day) => {
-      if (day.rows.length <= 1) {
-        return { ...day, rows: [createBlankRow('reset')] }
-      }
-      return { ...day, rows: day.rows.filter((r) => r.id !== rowId) }
+    const row = activeDay?.rows?.find((r) => r.id === rowId)
+    const hasData =
+      row &&
+      (row.from ||
+        row.to ||
+        row.label ||
+        row.distance ||
+        row.actualStart ||
+        row.actualReach ||
+        row.lat != null)
+
+    const performDelete = () => {
+      updateActiveDay((day) => {
+        if (day.rows.length <= 1) {
+          return { ...day, rows: [createBlankRow('reset')] }
+        }
+        return { ...day, rows: day.rows.filter((r) => r.id !== rowId) }
+      })
+    }
+
+    if (!hasData) {
+      performDelete()
+      return
+    }
+
+    const rowName =
+      row.type === 'drive'
+        ? `${row.from || 'Origin'} → ${row.to || 'Destination'}`
+        : row.label || 'Break / Stop'
+
+    setConfirmDialog({
+      title: 'Remove Stop / Leg?',
+      description: `Remove "${rowName}" from ${activeDay?.title || 'this day'}?`,
+      confirmLabel: 'Remove',
+      tone: 'danger',
+      onConfirm: () => {
+        performDelete()
+        setConfirmDialog(null)
+      },
     })
   }
 
@@ -1339,6 +1399,16 @@ export default function App() {
           onClearKey={handleClearGmapsKey}
         />
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(confirmDialog)}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description || ''}
+        confirmLabel={confirmDialog?.confirmLabel}
+        tone={confirmDialog?.tone}
+        onConfirm={() => confirmDialog?.onConfirm?.()}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </>
   )
 }
