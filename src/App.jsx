@@ -1,0 +1,940 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ExportModal, GmapsSettingsModal, TripLibraryModal } from './components/AppModals'
+import GpsModal from './components/GpsModal'
+import GpsTelemetryBar from './components/GpsTelemetryBar'
+import HeaderBar from './components/HeaderBar'
+import MobileCardsView from './components/MobileCardsView'
+import SpreadsheetView from './components/SpreadsheetView'
+import ToastContainer from './components/ToastContainer'
+import TripMetaSection from './components/TripMetaSection'
+import { app as firebaseApp } from './firebase'
+import {
+  buildGoogleMapsDayUrl,
+  buildGoogleMapsLegUrl,
+  fetchOsrmLegRoute,
+} from './services/geoRouting'
+import {
+  computeSchedule,
+  formatDurationHMM,
+  formatMinsTo12H,
+  formatMinsTo24H,
+  getCurrentTime24H,
+  haversineMeters,
+  parseTimeToMins,
+} from './utils/timeSchedule'
+import {
+  buildSummaryText,
+  createBlankRow,
+  createEmptyDefaultTrip,
+  createSampleTrip,
+  exportCsvContent,
+  GMAPS_KEY_STORAGE,
+  normalizeTrip,
+  parseCsvRows,
+  propagateDestinationToFollowingRows,
+  reverseTripData,
+  STORAGE_KEY,
+} from './utils/tripModel'
+
+// Ensure Firebase app is initialized for startmytrip Hosting & services.
+void firebaseApp
+
+function loadInitialAppState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+        return {
+          trips: parsed.trips.map(normalizeTrip),
+          activeTripId: parsed.activeTripId || parsed.trips[0].id,
+          viewMode: parsed.viewMode || 'cards',
+          autoGeofence: parsed.autoGeofence !== undefined ? parsed.autoGeofence : true,
+          geofenceRadiusMeters: parsed.geofenceRadiusMeters || 250,
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('Could not load saved state:', e)
+  }
+  const initialTrip = createEmptyDefaultTrip()
+  return {
+    trips: [initialTrip],
+    activeTripId: initialTrip.id,
+    viewMode: 'cards',
+    autoGeofence: true,
+    geofenceRadiusMeters: 250,
+  }
+}
+
+export default function App() {
+  const [appState, setAppState] = useState(loadInitialAppState)
+  const [gmapsApiKey, setGmapsApiKey] = useState(
+    () => localStorage.getItem(GMAPS_KEY_STORAGE) || ''
+  )
+  const [toasts, setToasts] = useState([])
+  const [gpsState, setGpsState] = useState({
+    isTracking: false,
+    isSimulating: false,
+    lastLat: null,
+    lastLng: null,
+    lastSpeedKmh: null,
+    lastAccuracy: null,
+  })
+
+  const [gpsModalState, setGpsModalState] = useState({
+    isOpen: false,
+    rowId: null,
+    field: 'to',
+  })
+  const [isTripLibraryOpen, setIsTripLibraryOpen] = useState(false)
+  const [isExportOpen, setIsExportOpen] = useState(false)
+  const [isGmapsSettingsOpen, setIsGmapsSettingsOpen] = useState(false)
+
+  const appStateRef = useRef(appState)
+  const gpsStateRef = useRef(gpsState)
+  const watchIdRef = useRef(null)
+  const simTimerRef = useRef(null)
+  const simProgressRef = useRef(0)
+
+  useEffect(() => {
+    appStateRef.current = appState
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState))
+    } catch (e) {
+      console.warn('Failed to save to localStorage:', e)
+    }
+  }, [appState])
+
+  useEffect(() => {
+    gpsStateRef.current = gpsState
+  }, [gpsState])
+
+  const showToast = useCallback((message, type = 'info') => {
+    const id = `${Date.now()}-${Math.random()}`
+    setToasts((prev) => [...prev, { id, message, type }])
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id))
+    }, 3600)
+  }, [])
+
+  const activeTrip = useMemo(
+    () => appState.trips.find((t) => t.id === appState.activeTripId) || appState.trips[0],
+    [appState.trips, appState.activeTripId]
+  )
+
+  const activeDay = useMemo(
+    () => activeTrip.days.find((d) => d.id === activeTrip.activeDayId) || activeTrip.days[0],
+    [activeTrip]
+  )
+
+  const schedule = useMemo(() => computeSchedule(activeDay), [activeDay])
+
+  const updateActiveTrip = useCallback((updater) => {
+    setAppState((prev) => ({
+      ...prev,
+      trips: prev.trips.map((t) => {
+        if (t.id !== (prev.activeTripId || prev.trips[0]?.id)) return t
+        return updater(t)
+      }),
+    }))
+  }, [])
+
+  const updateActiveDay = useCallback(
+    (updater) => {
+      updateActiveTrip((trip) => {
+        const targetDayId = trip.activeDayId || trip.days[0]?.id
+        return {
+          ...trip,
+          days: trip.days.map((d) => (d.id === targetDayId ? updater(d) : d)),
+        }
+      })
+    },
+    [updateActiveTrip]
+  )
+
+  const stopSimulatedDrive = useCallback(() => {
+    if (simTimerRef.current) {
+      clearInterval(simTimerRef.current)
+      simTimerRef.current = null
+    }
+    simProgressRef.current = 0
+    setGpsState((prev) => (prev.isSimulating ? { ...prev, isSimulating: false } : prev))
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+      }
+      if (simTimerRef.current) {
+        clearInterval(simTimerRef.current)
+      }
+    }
+  }, [])
+
+  const stampNow = useCallback(
+    (rowId, field) => {
+      const nowStr = getCurrentTime24H()
+      const { lastLat, lastLng } = gpsStateRef.current
+      let toastName = 'Stop'
+
+      updateActiveDay((day) => {
+        const idx = day.rows.findIndex((r) => r.id === rowId)
+        if (idx < 0) return day
+
+        const nextRows = day.rows.map((r) => ({ ...r }))
+        const row = nextRows[idx]
+        row[field] = nowStr
+
+        if (lastLat !== null && lastLng !== null) {
+          const gpsStr = `${lastLat.toFixed(5)}, ${lastLng.toFixed(5)}`
+          if (field === 'actualStart') row.startStampGps = gpsStr
+          if (field === 'actualReach') row.reachStampGps = gpsStr
+        }
+
+        if (field === 'actualReach' && idx + 1 < nextRows.length && !nextRows[idx + 1].actualStart) {
+          nextRows[idx + 1].actualStart = nowStr
+        }
+
+        toastName =
+          row.type === 'drive'
+            ? `${row.from || 'Origin'} → ${row.to || 'Destination'}`
+            : row.label || 'Stop'
+
+        return { ...day, rows: nextRows }
+      })
+
+      showToast(
+        `${field === 'actualStart' ? 'Departed' : 'Arrived'}: ${toastName} at ${formatMinsTo12H(parseTimeToMins(nowStr))}`,
+        'success'
+      )
+    },
+    [updateActiveDay, showToast]
+  )
+
+  const getNextPendingWaypointFromState = useCallback((stateSnapshot) => {
+    const trip =
+      stateSnapshot.trips.find((t) => t.id === stateSnapshot.activeTripId) || stateSnapshot.trips[0]
+    const day = trip.days.find((d) => d.id === trip.activeDayId) || trip.days[0]
+    return day.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null
+  }, [])
+
+  const processGpsPosition = useCallback(
+    (lat, lng, speedMps = null, accuracy = null) => {
+      const speedKmh =
+        speedMps !== null && !Number.isNaN(speedMps) ? Math.max(0, speedMps * 3.6) : null
+
+      setGpsState((prev) => ({
+        ...prev,
+        lastLat: lat,
+        lastLng: lng,
+        lastSpeedKmh: speedKmh,
+        lastAccuracy: accuracy,
+      }))
+
+      const curState = appStateRef.current
+      const nextWp = getNextPendingWaypointFromState(curState)
+      if (!nextWp) return
+
+      const distMeters = haversineMeters(lat, lng, nextWp.lat, nextWp.lng)
+      if (curState.autoGeofence && distMeters <= curState.geofenceRadiusMeters) {
+        const wpName =
+          nextWp.type === 'drive' ? nextWp.to || 'Destination' : nextWp.label || 'Stop'
+        stampNow(nextWp.id, 'actualReach')
+        showToast(
+          `🎯 Auto-Arrived at ${wpName} (within ${curState.geofenceRadiusMeters}m)!`,
+          'success'
+        )
+      }
+    },
+    [getNextPendingWaypointFromState, stampNow, showToast]
+  )
+
+  const nextWaypointInfo = useMemo(() => {
+    if (gpsState.lastLat === null || gpsState.lastLng === null) {
+      return { name: '--', distText: '-- km' }
+    }
+    const nextWp = activeDay.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null)
+    if (!nextWp) {
+      return { name: 'All pinned stops reached', distText: '0.0 km' }
+    }
+    const name = nextWp.type === 'drive' ? nextWp.to || 'Destination' : nextWp.label || 'Stop'
+    const distMeters = haversineMeters(gpsState.lastLat, gpsState.lastLng, nextWp.lat, nextWp.lng)
+    const distText =
+      distMeters < 1000 ? `${Math.round(distMeters)} m` : `${(distMeters / 1000).toFixed(2)} km`
+    return { name, distText }
+  }, [gpsState.lastLat, gpsState.lastLng, activeDay.rows])
+
+  function handleToggleLiveGps() {
+    if (gpsState.isTracking) {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+      }
+      watchIdRef.current = null
+      setGpsState((prev) => ({ ...prev, isTracking: false }))
+      showToast('Live GPS paused', 'info')
+      return
+    }
+
+    if (!navigator.geolocation) {
+      showToast('Geolocation API is not supported on this device/browser.', 'error')
+      return
+    }
+
+    stopSimulatedDrive()
+    setGpsState((prev) => ({ ...prev, isTracking: true }))
+    showToast('Live phone GPS tracking started!', 'success')
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        processGpsPosition(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.speed,
+          pos.coords.accuracy
+        )
+      },
+      (err) => {
+        showToast(`GPS signal warning: ${err.message}`, 'error')
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+    )
+  }
+
+  function handleToggleSimulatedDrive() {
+    if (gpsState.isSimulating) {
+      stopSimulatedDrive()
+      return
+    }
+
+    const nextWp = getNextPendingWaypointFromState(appState)
+    if (!nextWp) {
+      showToast('Pin a destination on Google Maps first to simulate driving to it!', 'info')
+      return
+    }
+
+    if (gpsState.isTracking && watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
+
+    simProgressRef.current = 0
+    setGpsState((prev) => ({ ...prev, isTracking: false, isSimulating: true }))
+
+    let startLat = nextWp.fromLat != null ? nextWp.fromLat : nextWp.lat - 0.04
+    let startLng = nextWp.fromLng != null ? nextWp.fromLng : nextWp.lng - 0.04
+    let currentTargetId = nextWp.id
+
+    simTimerRef.current = setInterval(() => {
+      const target = getNextPendingWaypointFromState(appStateRef.current)
+      if (!target) {
+        stopSimulatedDrive()
+        return
+      }
+      if (target.id !== currentTargetId) {
+        currentTargetId = target.id
+        startLat = target.fromLat != null ? target.fromLat : target.lat - 0.04
+        startLng = target.fromLng != null ? target.fromLng : target.lng - 0.04
+        simProgressRef.current = 0
+      }
+
+      simProgressRef.current = Math.min(1, simProgressRef.current + 0.14)
+      const curLat = startLat + (target.lat - startLat) * simProgressRef.current
+      const curLng = startLng + (target.lng - startLng) * simProgressRef.current
+      processGpsPosition(curLat, curLng, 14.5, 8)
+      if (simProgressRef.current >= 1) {
+        simProgressRef.current = 0
+      }
+    }, 900)
+  }
+
+  async function calculateOsrmLegDistance(rowId, lat1, lng1, lat2, lng2) {
+    const result = await fetchOsrmLegRoute(lat1, lng1, lat2, lng2)
+    updateActiveDay((day) => ({
+      ...day,
+      rows: day.rows.map((r) => {
+        if (r.id !== rowId) return r
+        return {
+          ...r,
+          distance: result.km,
+          mapEtaMins: result.etaMins,
+          speed: result.estimated ? r.speed || result.impliedSpeed : result.impliedSpeed,
+        }
+      }),
+    }))
+
+    if (result.estimated) {
+      showToast(
+        `📏 Estimated road: ~${result.km} km | ETA: ${formatDurationHMM(result.etaMins)}`,
+        'info'
+      )
+    } else {
+      showToast(
+        `🛣️ Route: ${result.km} km | Map ETA: ${formatDurationHMM(result.etaMins)} (~${result.impliedSpeed} km/h)`,
+        'success'
+      )
+    }
+  }
+
+  function handleSwitchTrip(tripId) {
+    stopSimulatedDrive()
+    setAppState((prev) => ({ ...prev, activeTripId: tripId }))
+  }
+
+  function handleSwitchDay(dayId) {
+    stopSimulatedDrive()
+    updateActiveTrip((trip) => ({ ...trip, activeDayId: dayId }))
+  }
+
+  function handleCreateNewTrip() {
+    stopSimulatedDrive()
+    const today = new Date().toISOString().split('T')[0]
+    const newTrip = {
+      id: `trip-${Date.now()}`,
+      title: `Road Trip (${today})`,
+      activeDayId: 'day-1',
+      days: [
+        {
+          id: 'day-1',
+          title: 'Day 1',
+          date: today,
+          startTime: '06:00',
+          rows: [createBlankRow('new')],
+        },
+      ],
+    }
+    setAppState((prev) => ({
+      ...prev,
+      trips: [newTrip, ...prev.trips],
+      activeTripId: newTrip.id,
+    }))
+    showToast('Started a blank road trip! Enter From & To to begin.', 'success')
+  }
+
+  function handleAddNewDay() {
+    let newDayTitle = ''
+    updateActiveTrip((trip) => {
+      const nextNum = trip.days.length + 1
+      let nextDate = new Date().toISOString().split('T')[0]
+      if (activeDay?.date) {
+        const d = new Date(`${activeDay.date}T00:00:00`)
+        d.setDate(d.getDate() + 1)
+        nextDate = d.toISOString().split('T')[0]
+      }
+      const newDay = {
+        id: `day-${Date.now()}`,
+        title: `Day ${nextNum}`,
+        date: nextDate,
+        startTime: '06:00',
+        rows: [createBlankRow('day')],
+      }
+      newDayTitle = newDay.title
+      return {
+        ...trip,
+        activeDayId: newDay.id,
+        days: [...trip.days, newDay],
+      }
+    })
+    showToast(`Added ${newDayTitle}`, 'success')
+  }
+
+  function handleDeleteActiveDay() {
+    if (activeTrip.days.length <= 1) return
+    if (!window.confirm(`Remove "${activeDay.title}" from this trip?`)) return
+    updateActiveTrip((trip) => {
+      const remaining = trip.days.filter((d) => d.id !== activeDay.id)
+      return {
+        ...trip,
+        days: remaining,
+        activeDayId: remaining[0].id,
+      }
+    })
+    showToast('Day removed', 'info')
+  }
+
+  function handleDuplicateAndReverseTrip() {
+    const clonedTrip = reverseTripData(activeTrip)
+    setAppState((prev) => ({
+      ...prev,
+      trips: [clonedTrip, ...prev.trips],
+      activeTripId: clonedTrip.id,
+    }))
+    showToast('Created reversed return trip!', 'success')
+  }
+
+  function handleResetToSampleTrip() {
+    const sample = createSampleTrip()
+    setAppState((prev) => ({
+      ...prev,
+      trips: [sample, ...prev.trips.filter((t) => t.id !== sample.id)],
+      activeTripId: sample.id,
+    }))
+    showToast('Restored Jharsuguda–Netarhat sample trip', 'info')
+  }
+
+  function handleDeleteCurrentTrip() {
+    if (appState.trips.length <= 1) {
+      const blank = createEmptyDefaultTrip()
+      setAppState((prev) => ({
+        ...prev,
+        trips: [blank],
+        activeTripId: blank.id,
+      }))
+    } else {
+      if (!window.confirm(`Delete "${activeTrip.title}"?`)) return
+      setAppState((prev) => {
+        const remaining = prev.trips.filter((t) => t.id !== activeTrip.id)
+        return {
+          ...prev,
+          trips: remaining,
+          activeTripId: remaining[0].id,
+        }
+      })
+    }
+    setIsExportOpen(false)
+    showToast('Trip deleted', 'info')
+  }
+
+  function handleUpdateTripMeta(field, value) {
+    updateActiveTrip((trip) => ({ ...trip, [field]: value }))
+  }
+
+  function handleUpdateDayMeta(field, value) {
+    updateActiveDay((day) => {
+      const nextRows =
+        field === 'startTime' && day.rows.length > 0 && day.rows[0].customPlannedStart
+          ? day.rows.map((r, i) => (i === 0 ? { ...r, customPlannedStart: value } : r))
+          : day.rows
+      return { ...day, [field]: value, rows: nextRows }
+    })
+  }
+
+  function handleAddRow(type) {
+    updateActiveDay((day) => {
+      const lastDrive = [...day.rows].reverse().find((r) => r.type === 'drive')
+      const lastRow = day.rows[day.rows.length - 1]
+      if (type === 'drive') {
+        const newRow = createBlankRow('drv')
+        if (lastDrive) {
+          newRow.from = lastDrive.to || ''
+          newRow.fromLat = lastDrive.lat ?? null
+          newRow.fromLng = lastDrive.lng ?? null
+        }
+        return { ...day, rows: [...day.rows, newRow] }
+      }
+
+      const refLat =
+        lastRow && lastRow.lat != null ? lastRow.lat : lastDrive ? lastDrive.lat : null
+      const refLng =
+        lastRow && lastRow.lng != null ? lastRow.lng : lastDrive ? lastDrive.lng : null
+      const destName =
+        lastDrive && lastDrive.to ? `Sightseeing - ${lastDrive.to}` : 'Break / Sightseeing'
+
+      return {
+        ...day,
+        rows: [
+          ...day.rows,
+          {
+            id: `stp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            type: 'stop',
+            label: destName,
+            plannedDurationMins: 30,
+            customPlannedStart: '',
+            actualStart: '',
+            actualReach: '',
+            lat: refLat,
+            lng: refLng,
+          },
+        ],
+      }
+    })
+  }
+
+  function handleDeleteRow(rowId) {
+    updateActiveDay((day) => {
+      if (day.rows.length <= 1) {
+        return { ...day, rows: [createBlankRow('reset')] }
+      }
+      return { ...day, rows: day.rows.filter((r) => r.id !== rowId) }
+    })
+  }
+
+  function handleMoveRow(rowId, direction) {
+    updateActiveDay((day) => {
+      const idx = day.rows.findIndex((r) => r.id === rowId)
+      const targetIdx = idx + direction
+      if (idx < 0 || targetIdx < 0 || targetIdx >= day.rows.length) return day
+      const nextRows = [...day.rows]
+      const temp = nextRows[idx]
+      nextRows[idx] = nextRows[targetIdx]
+      nextRows[targetIdx] = temp
+      return { ...day, rows: nextRows }
+    })
+  }
+
+  function handleUpdateRowField(rowId, field, value) {
+    updateActiveDay((day) => {
+      const rowIdx = day.rows.findIndex((r) => r.id === rowId)
+      if (rowIdx < 0) return day
+
+      let nextRows = day.rows.map((r) => ({ ...r }))
+      const row = nextRows[rowIdx]
+      let nextStartTime = day.startTime
+
+      if (field === 'distance' || field === 'speed') {
+        row[field] = value === '' ? '' : Math.max(0, parseFloat(value) || 0)
+      } else if (field === 'plannedDurationHMM') {
+        const clean = String(value || '').trim()
+        if (clean.includes(':')) {
+          const [h, m] = clean.split(':').map(Number)
+          row.plannedDurationMins = Math.max(0, h || 0) * 60 + Math.max(0, m || 0)
+        } else {
+          const num = parseFloat(clean)
+          row.plannedDurationMins = Number.isNaN(num) ? 0 : Math.max(0, Math.round(num))
+        }
+      } else if (field === 'customPlannedStart') {
+        row.customPlannedStart = value || ''
+        if (rowIdx === 0 && value) {
+          nextStartTime = value
+        }
+      } else if (field === 'customPlannedReach') {
+        const reachMins = parseTimeToMins(value)
+        if (reachMins === null) {
+          if (rowIdx > 0) row.customPlannedStart = ''
+        } else {
+          const durMins = computeSchedule(day).rows[rowIdx]?.durMins || 0
+          const backCalcStart24 = formatMinsTo24H(reachMins - durMins)
+          if (rowIdx === 0) {
+            nextStartTime = backCalcStart24
+            if (row.customPlannedStart) {
+              row.customPlannedStart = backCalcStart24
+            }
+          } else {
+            row.customPlannedStart = backCalcStart24
+          }
+        }
+      } else {
+        row[field] = value
+        if (field === 'to' && row.type === 'drive') {
+          nextRows = propagateDestinationToFollowingRows(nextRows, rowIdx, value)
+        }
+      }
+
+      return { ...day, startTime: nextStartTime, rows: nextRows }
+    })
+  }
+
+  function handleApplyMapEtaSpeed(rowId) {
+    let toastMsg = ''
+    updateActiveDay((day) => ({
+      ...day,
+      rows: day.rows.map((r) => {
+        if (r.id !== rowId || !r.mapEtaMins || !r.distance) return r
+        const speed = Math.max(5, Math.round(r.distance / (r.mapEtaMins / 60)))
+        toastMsg = `Reset speed to Map ETA (${formatDurationHMM(r.mapEtaMins)} @ ${speed} km/h)`
+        return { ...r, speed }
+      }),
+    }))
+    if (toastMsg) showToast(toastMsg, 'info')
+  }
+
+  function handleOpenLegInGoogleMaps(rowId) {
+    const r = activeDay.rows.find((row) => row.id === rowId)
+    const url = buildGoogleMapsLegUrl(r)
+    if (!url) {
+      showToast('Enter a destination first', 'info')
+      return
+    }
+    window.open(url, '_blank', 'noopener')
+  }
+
+  function handleOpenFullDayInGoogleMaps() {
+    const url = buildGoogleMapsDayUrl(activeDay)
+    if (!url) {
+      showToast('Add at least one From and To destination first', 'info')
+      return
+    }
+    window.open(url, '_blank', 'noopener')
+  }
+
+  async function handleSaveGpsModal({ lat, lng, detectedName }) {
+    const { rowId, field } = gpsModalState
+    let routePair = null
+
+    updateActiveDay((day) => {
+      const rowIdx = day.rows.findIndex((r) => r.id === rowId)
+      if (rowIdx < 0) return day
+
+      let nextRows = day.rows.map((r) => ({ ...r }))
+      const row = nextRows[rowIdx]
+
+      if (field === 'from') {
+        row.fromLat = lat
+        row.fromLng = lng
+        if (detectedName) row.from = detectedName
+      } else {
+        row.lat = lat
+        row.lng = lng
+        if (row.type === 'drive') {
+          const resolvedName = detectedName || row.to
+          if (detectedName) row.to = detectedName
+          nextRows = propagateDestinationToFollowingRows(nextRows, rowIdx, resolvedName, lat, lng)
+        } else if (detectedName) {
+          row.label = detectedName
+        }
+      }
+
+      if (
+        row.type === 'drive' &&
+        row.fromLat != null &&
+        row.fromLng != null &&
+        row.lat != null &&
+        row.lng != null
+      ) {
+        routePair = { lat1: row.fromLat, lng1: row.fromLng, lat2: row.lat, lng2: row.lng }
+      }
+
+      return { ...day, rows: nextRows }
+    })
+
+    setGpsModalState({ isOpen: false, rowId: null, field: 'to' })
+
+    if (routePair) {
+      await calculateOsrmLegDistance(
+        rowId,
+        routePair.lat1,
+        routePair.lng1,
+        routePair.lat2,
+        routePair.lng2
+      )
+    } else if (lat !== null && lng !== null) {
+      showToast('Saved GPS pin coordinates!', 'success')
+    }
+  }
+
+  function handleExportCsv(allDays = false) {
+    const daysToExport = allDays ? activeTrip.days : [activeDay]
+    const csv = exportCsvContent(daysToExport)
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${(activeTrip.title || 'roadtrip').replace(/[^a-z0-9]+/gi, '_')}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast('Downloaded CSV spreadsheet!', 'success')
+  }
+
+  function handleExportJson() {
+    const blob = new Blob([JSON.stringify(activeTrip, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${(activeTrip.title || 'roadtrip').replace(/[^a-z0-9]+/gi, '_')}_backup.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast('Downloaded JSON backup!', 'success')
+  }
+
+  function handleImportJson(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      try {
+        const parsed = JSON.parse(e.target.result)
+        if (parsed && Array.isArray(parsed.days)) {
+          const imported = normalizeTrip({ ...parsed, id: `trip-${Date.now()}` })
+          setAppState((prev) => ({
+            ...prev,
+            trips: [imported, ...prev.trips],
+            activeTripId: imported.id,
+          }))
+          setIsExportOpen(false)
+          showToast(`Imported "${imported.title}"!`, 'success')
+        }
+      } catch {
+        showToast('Invalid JSON backup file', 'error')
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  function handleImportCsv(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const rows = parseCsvRows(String(e.target.result || ''))
+      if (rows.length > 0) {
+        const newTrip = {
+          id: `trip-${Date.now()}`,
+          title: file.name.replace(/\.csv$/i, ''),
+          activeDayId: 'day-1',
+          days: [
+            {
+              id: 'day-1',
+              title: 'Day 1',
+              date: new Date().toISOString().split('T')[0],
+              startTime: '06:00',
+              rows,
+            },
+          ],
+        }
+        setAppState((prev) => ({
+          ...prev,
+          trips: [newTrip, ...prev.trips],
+          activeTripId: newTrip.id,
+        }))
+        setIsExportOpen(false)
+        showToast(`Imported ${rows.length} rows from CSV!`, 'success')
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  function handleCopySummary() {
+    const text = buildSummaryText(activeTrip, activeDay)
+    navigator.clipboard.writeText(text).then(() => {
+      showToast('Copied itinerary summary to clipboard!', 'success')
+    })
+  }
+
+  function handleSaveGmapsKey(key) {
+    localStorage.setItem(GMAPS_KEY_STORAGE, key)
+    setGmapsApiKey(key)
+    setIsGmapsSettingsOpen(false)
+    showToast('Saved Google Maps API key', 'success')
+  }
+
+  function handleClearGmapsKey() {
+    localStorage.removeItem(GMAPS_KEY_STORAGE)
+    setGmapsApiKey('')
+    setIsGmapsSettingsOpen(false)
+    showToast('Removed Google Maps API key', 'info')
+  }
+
+  const editingGpsRow = useMemo(
+    () => activeDay.rows.find((r) => r.id === gpsModalState.rowId) || null,
+    [activeDay.rows, gpsModalState.rowId]
+  )
+
+  return (
+    <>
+      <ToastContainer toasts={toasts} />
+
+      <HeaderBar
+        trips={appState.trips}
+        activeTripId={appState.activeTripId}
+        hasGmapsKey={Boolean(gmapsApiKey)}
+        onSwitchTrip={handleSwitchTrip}
+        onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
+        onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
+        onCreateNewTrip={handleCreateNewTrip}
+        onOpenExportModal={() => setIsExportOpen(true)}
+      />
+
+      <GpsTelemetryBar
+        gpsState={gpsState}
+        nextWaypointInfo={nextWaypointInfo}
+        autoGeofence={appState.autoGeofence}
+        geofenceRadiusMeters={appState.geofenceRadiusMeters}
+        onToggleLiveGps={handleToggleLiveGps}
+        onToggleAutoGeofence={(checked) =>
+          setAppState((prev) => ({ ...prev, autoGeofence: checked }))
+        }
+        onChangeGeofenceRadius={(val) =>
+          setAppState((prev) => ({
+            ...prev,
+            geofenceRadiusMeters: parseInt(val, 10) || 250,
+          }))
+        }
+        onToggleSimulatedDrive={handleToggleSimulatedDrive}
+      />
+
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
+        <TripMetaSection
+          trip={activeTrip}
+          day={activeDay}
+          schedule={schedule}
+          viewMode={appState.viewMode}
+          onSwitchDay={handleSwitchDay}
+          onAddNewDay={handleAddNewDay}
+          onDeleteActiveDay={handleDeleteActiveDay}
+          onUpdateTripMeta={handleUpdateTripMeta}
+          onUpdateDayMeta={handleUpdateDayMeta}
+          onSetViewMode={(mode) => setAppState((prev) => ({ ...prev, viewMode: mode }))}
+          onOpenFullDayInGoogleMaps={handleOpenFullDayInGoogleMaps}
+          onAddRow={handleAddRow}
+          onDuplicateAndReverseTrip={handleDuplicateAndReverseTrip}
+        />
+
+        {appState.viewMode === 'sheet' ? (
+          <SpreadsheetView
+            bannerTitle={`${activeTrip.title} — ${activeDay.title}`}
+            rows={schedule.rows}
+            onUpdateRowField={handleUpdateRowField}
+            onStampNow={stampNow}
+            onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
+            onDeleteRow={handleDeleteRow}
+          />
+        ) : (
+          <MobileCardsView
+            rows={schedule.rows}
+            onUpdateRowField={handleUpdateRowField}
+            onMoveRow={handleMoveRow}
+            onDeleteRow={handleDeleteRow}
+            onStampNow={stampNow}
+            onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
+            onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
+            onCalculateOsrmLegDistance={calculateOsrmLegDistance}
+            onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
+          />
+        )}
+      </main>
+
+      {gpsModalState.isOpen && editingGpsRow && (
+        <GpsModal
+          key={`${gpsModalState.rowId}-${gpsModalState.field}`}
+          row={editingGpsRow}
+          field={gpsModalState.field}
+          onClose={() => setGpsModalState({ isOpen: false, rowId: null, field: 'to' })}
+          onSave={handleSaveGpsModal}
+          onToast={showToast}
+        />
+      )}
+
+      <TripLibraryModal
+        isOpen={isTripLibraryOpen}
+        trips={appState.trips}
+        activeTripId={appState.activeTripId}
+        onClose={() => setIsTripLibraryOpen(false)}
+        onSwitchTrip={handleSwitchTrip}
+        onCreateNewTrip={handleCreateNewTrip}
+        onDuplicateAndReverseTrip={handleDuplicateAndReverseTrip}
+        onResetToSampleTrip={handleResetToSampleTrip}
+      />
+
+      <ExportModal
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        onExportCsv={handleExportCsv}
+        onCopySummary={handleCopySummary}
+        onExportJson={handleExportJson}
+        onImportCsv={handleImportCsv}
+        onImportJson={handleImportJson}
+        onDeleteCurrentTrip={handleDeleteCurrentTrip}
+      />
+
+      {isGmapsSettingsOpen && (
+        <GmapsSettingsModal
+          initialKey={gmapsApiKey}
+          onClose={() => setIsGmapsSettingsOpen(false)}
+          onSaveKey={handleSaveGmapsKey}
+          onClearKey={handleClearGmapsKey}
+        />
+      )}
+    </>
+  )
+}
