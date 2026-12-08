@@ -10,7 +10,6 @@ export default function MobileCardsView({
   onStampNow,
   onOpenGpsModal,
   onOpenLegInGoogleMaps,
-  onCalculateOsrmLegDistance,
   onApplyMapEtaSpeed,
 }) {
   return (
@@ -19,7 +18,6 @@ export default function MobileCardsView({
         const isDrive = r.type === 'drive'
         const hasFromCoords = r.fromLat != null && r.fromLng != null
         const hasCoords = r.lat != null && r.lng != null
-        const canCalcRoad = isDrive && hasFromCoords && hasCoords
         const mapImpliedSpeed =
           isDrive && r.mapEtaMins && r.distance
             ? Math.max(5, Math.round(r.distance / (r.mapEtaMins / 60)))
@@ -189,18 +187,6 @@ export default function MobileCardsView({
                       onChange={(e) => onUpdateRowField(r.id, 'distance', e.target.value)}
                       className="w-full font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 focus:outline-none placeholder-slate-400 dark:placeholder-slate-500 transition"
                     />
-                    {canCalcRoad && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onCalculateOsrmLegDistance(r.id, r.fromLat, r.fromLng, r.lat, r.lng)
-                        }
-                        title="Fetch road distance & Map ETA"
-                        className="mt-1.5 w-full text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:text-indigo-300 dark:border-indigo-500/30 rounded-lg py-1 transition"
-                      >
-                        Calc Road &amp; ETA
-                      </button>
-                    )}
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">

@@ -1345,7 +1345,6 @@ export default function App() {
                 onStampNow={stampNow}
                 onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
                 onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
-                onCalculateOsrmLegDistance={calculateOsrmLegDistance}
                 onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
               />
             )}
