@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { MapPinIcon } from './Icons'
 
 export default function GpsTelemetryBar({
@@ -11,8 +10,6 @@ export default function GpsTelemetryBar({
   onChangeGeofenceRadius,
   onToggleSimulatedDrive,
 }) {
-  const [showHttpsInfo, setShowHttpsInfo] = useState(false)
-
   let dotClass = 'w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 inline-block'
   let statusLabel = 'GPS Standby'
   if (gpsState.isTracking) {
@@ -26,22 +23,23 @@ export default function GpsTelemetryBar({
   const coordsLabel =
     gpsState.lastLat !== null && gpsState.lastLng !== null
       ? `${gpsState.lastLat.toFixed(5)}, ${gpsState.lastLng.toFixed(5)}`
-      : 'Tap "Start Live GPS" or "Simulate Drive"'
+      : 'Waiting for GPS fix'
 
   const speedLabel =
     gpsState.lastSpeedKmh !== null ? `${gpsState.lastSpeedKmh.toFixed(0)} km/h` : '-- km/h'
 
   return (
-    <section className="bg-slate-100/80 dark:bg-slate-800/75 backdrop-blur-md text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-700/80">
+    <section className="bg-white/70 dark:bg-slate-800/65 backdrop-blur-md text-slate-800 dark:text-slate-100 border-b border-slate-200/80 dark:border-slate-700/80">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-2xs">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+          {/* Left: GPS Status + Unified 3-Metric Telemetry Pill */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2.5 min-w-[180px]">
+              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
                 <span className={dotClass} />
               </div>
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <span>{statusLabel}</span>
                   {gpsState.lastAccuracy !== null && (
                     <span className="text-[10px] bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/25 px-1.5 py-0.5 rounded font-mono">
@@ -49,34 +47,32 @@ export default function GpsTelemetryBar({
                     </span>
                   )}
                 </div>
-                <div className="text-xs sm:text-sm font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                <div className="text-xs font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
                   {coordsLabel}
                 </div>
               </div>
             </div>
 
-            <div className="h-7 w-px bg-slate-300 dark:bg-slate-700 hidden sm:block" />
-
-            <div className="flex items-center gap-4 text-xs sm:text-sm">
-              <div className="bg-white/90 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700/80 rounded-xl px-2.5 py-1">
-                <span className="text-slate-400 block text-[10px] uppercase tracking-wider">
+            <div className="inline-flex items-center bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-700/80 rounded-xl divide-x divide-slate-200 dark:divide-slate-700/80 text-xs">
+              <div className="px-3 py-1.5">
+                <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
                   Speed
                 </span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-100 tabular-nums">
                   {speedLabel}
                 </span>
               </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase tracking-wider">
-                  Next Waypoint
+              <div className="px-3 py-1.5">
+                <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
+                  Next Stop
                 </span>
-                <span className="font-semibold text-amber-700 dark:text-amber-300 truncate max-w-[140px] sm:max-w-[200px] inline-block align-bottom">
+                <span className="font-semibold text-amber-700 dark:text-amber-300 truncate max-w-[120px] sm:max-w-[165px] block">
                   {nextWaypointInfo.name}
                 </span>
               </div>
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase tracking-wider">
-                  GPS Dist. Left
+              <div className="px-3 py-1.5">
+                <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
+                  Dist. Left
                 </span>
                 <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {nextWaypointInfo.distText}
@@ -85,7 +81,8 @@ export default function GpsTelemetryBar({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right: GPS & Geofence Action Controls */}
+          <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
             <button
               type="button"
               onClick={onToggleLiveGps}
@@ -99,7 +96,7 @@ export default function GpsTelemetryBar({
               <span>{gpsState.isTracking ? 'Stop Live GPS' : 'Start Live GPS'}</span>
             </button>
 
-            <label className="flex items-center gap-2 bg-white/90 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl cursor-pointer border border-slate-200 dark:border-slate-700 select-none transition">
+            <label className="flex items-center gap-2 bg-slate-50 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl cursor-pointer border border-slate-200 dark:border-slate-700 select-none transition">
               <input
                 type="checkbox"
                 checked={autoGeofence}
@@ -113,7 +110,7 @@ export default function GpsTelemetryBar({
                 value={String(geofenceRadiusMeters)}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => onChangeGeofenceRadius(e.target.value)}
-                className="bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono rounded-lg px-1.5 py-0.5 border border-slate-200 dark:border-slate-700"
+                className="bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono rounded-lg px-1.5 py-0.5 border border-slate-200 dark:border-slate-700"
               >
                 <option value="100">100m</option>
                 <option value="250">250m</option>
@@ -125,7 +122,7 @@ export default function GpsTelemetryBar({
             <button
               type="button"
               onClick={onToggleSimulatedDrive}
-              className="bg-white hover:bg-indigo-50 dark:bg-slate-900/70 dark:hover:bg-slate-900 active:scale-95 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/35 font-semibold text-xs px-3 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5"
+              className="bg-indigo-50/80 hover:bg-indigo-100 dark:bg-slate-900/70 dark:hover:bg-slate-900 active:scale-95 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/35 font-semibold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1.5"
               title="Simulate driving along your route to test GPS countdown & auto-arrival"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -142,28 +139,6 @@ export default function GpsTelemetryBar({
               </svg>
               <span>{gpsState.isSimulating ? 'Stop Sim' : 'Simulate Drive'}</span>
             </button>
-
-            <div className="relative group">
-              <button
-                type="button"
-                onClick={() => setShowHttpsInfo((prev) => !prev)}
-                aria-label="Phone GPS Hosting Note"
-                className="bg-white hover:bg-slate-50 dark:bg-slate-900/70 dark:hover:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xs font-bold w-8 h-8 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center transition"
-              >
-                ?
-              </button>
-              <div
-                className={`${showHttpsInfo ? 'block' : 'hidden'} group-hover:block absolute right-0 mt-2 w-72 sm:w-80 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs p-3.5 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 z-40 leading-relaxed`}
-              >
-                <strong className="text-emerald-600 dark:text-emerald-400 block mb-1">
-                  Phone GPS &amp; Offline Note
-                </strong>
-                Modern mobile browsers require <strong>HTTPS</strong> (Firebase Hosting, GitHub
-                Pages, Netlify, or localhost) to unlock live phone GPS. In zero-signal ghat/hill
-                zones, use <strong>Depart Now</strong> / <strong>Arrived Now</strong>—everything
-                saves locally on your device.
-              </div>
-            </div>
           </div>
         </div>
       </div>
