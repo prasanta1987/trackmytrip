@@ -11,6 +11,7 @@ import GpsModal from './components/GpsModal'
 import GpsTelemetryBar from './components/GpsTelemetryBar'
 import HeaderBar from './components/HeaderBar'
 import MobileCardsView from './components/MobileCardsView'
+import PwaInstallPrompt from './components/PwaInstallPrompt'
 import SignedOutLanding from './components/SignedOutLanding'
 import SpreadsheetView from './components/SpreadsheetView'
 import SyncConflictModal from './components/SyncConflictModal'
@@ -18,6 +19,8 @@ import ToastContainer from './components/ToastContainer'
 import TripMetaSection from './components/TripMetaSection'
 import TripsLandingPage from './components/TripsLandingPage'
 import { auth } from './firebase'
+import { usePwaAutoUpdate } from './hooks/usePwaAutoUpdate'
+import { usePwaInstall } from './hooks/usePwaInstall'
 import {
   checkCloudConflictsForDirty,
   commitCloudTripChanges,
@@ -216,6 +219,9 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id))
     }, 3600)
   }, [])
+
+  const { appVersion, checkingUpdate, checkForUpdate } = usePwaAutoUpdate(showToast)
+  const pwaInstall = usePwaInstall({ onToast: showToast })
 
   const markTripDirty = useCallback((tripId) => {
     if (!tripId) return
@@ -1505,6 +1511,12 @@ export default function App() {
         unsavedCount={unsavedCount}
         conflictCount={syncConflicts.length}
         syncStatus={syncStatus}
+        appVersion={appVersion}
+        checkingUpdate={checkingUpdate}
+        isStandalone={pwaInstall.isStandalone}
+        hasNativeInstallPrompt={pwaInstall.hasNativePrompt}
+        onInstallApp={pwaInstall.promptInstall}
+        onCheckUpdate={checkForUpdate}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onGoHome={handleGoHome}
         onSignIn={handleSignIn}
@@ -1676,6 +1688,16 @@ export default function App() {
         onResolveKeepLocal={handleResolveKeepLocal}
         onResolveKeepBoth={handleResolveKeepBoth}
         onPushSafeOnly={handlePushSafeOnly}
+      />
+
+      <PwaInstallPrompt
+        showBanner={pwaInstall.showBanner}
+        guideMode={pwaInstall.guideMode}
+        platform={pwaInstall.platform}
+        hasNativePrompt={pwaInstall.hasNativePrompt}
+        onInstall={pwaInstall.promptInstall}
+        onDismissBanner={pwaInstall.dismissBanner}
+        onCloseGuide={pwaInstall.closeGuide}
       />
     </>
   )

@@ -1,4 +1,4 @@
-import { CloudSaveIcon, MoonIcon, PlusIcon, RefreshIcon, RouteIcon, SunIcon } from './Icons'
+import { CloudSaveIcon, InstallIcon, MoonIcon, PlusIcon, RefreshIcon, SunIcon } from './Icons'
 
 export default function HeaderBar({
   trips,
@@ -11,6 +11,12 @@ export default function HeaderBar({
   unsavedCount,
   conflictCount = 0,
   syncStatus,
+  appVersion,
+  checkingUpdate,
+  isStandalone,
+  hasNativeInstallPrompt,
+  onInstallApp,
+  onCheckUpdate,
   onToggleTheme,
   onGoHome,
   onSignIn,
@@ -32,25 +38,40 @@ export default function HeaderBar({
     <header className="bg-white/85 dark:bg-slate-900/90 backdrop-blur-xl text-slate-900 dark:text-white sticky top-0 z-30 shadow-sm dark:shadow-lg dark:shadow-black/20 border-b border-slate-200/80 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (authUser) onGoHome()
-            }}
-            className="flex items-center gap-3 text-left group"
-          >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white font-extrabold shadow-sm group-hover:scale-105 transition-transform">
-              <RouteIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
-                RoutePulse <span className="text-emerald-600 dark:text-emerald-400">GPS</span>
-              </h1>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
-                Multi-Trip Road Planner &amp; Live Logger
-              </p>
-            </div>
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (authUser) onGoHome()
+              }}
+              className="flex items-center gap-3 text-left group"
+            >
+              <img
+                src="/icon.svg"
+                alt="RoutePulse GPS"
+                className="w-9 h-9 rounded-xl shadow-sm group-hover:scale-105 transition-transform"
+              />
+              <div>
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  RoutePulse <span className="text-teal-600 dark:text-teal-400">GPS</span>
+                </h1>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-none">
+                  Multi-Trip Road Planner &amp; Live Logger
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onCheckUpdate}
+              disabled={checkingUpdate}
+              title={`Running v${appVersion} — Click to check for PWA updates`}
+              className="inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30 transition disabled:opacity-60"
+            >
+              <span>v{appVersion}</span>
+              {checkingUpdate && <RefreshIcon className="w-2.5 h-2.5 animate-spin" />}
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             {authUser && pageView === 'editor' && (
@@ -230,6 +251,23 @@ export default function HeaderBar({
               >
                 <CloudSaveIcon className="w-4 h-4" />
                 <span>{authLoading ? 'Loading...' : 'Sign In'}</span>
+              </button>
+            )}
+
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={onInstallApp}
+                title={
+                  hasNativeInstallPrompt
+                    ? 'Install RoutePulse GPS on this device'
+                    : 'View install instructions for PC & Mobile'
+                }
+                aria-label="Install App"
+                className="bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/15 dark:hover:bg-teal-500/25 active:scale-95 text-teal-700 dark:text-teal-300 text-xs font-bold px-2.5 py-2 rounded-xl border border-teal-200 dark:border-teal-500/30 transition flex items-center gap-1.5"
+              >
+                <InstallIcon className="w-4 h-4" />
+                <span className="hidden lg:inline">Install</span>
               </button>
             )}
 

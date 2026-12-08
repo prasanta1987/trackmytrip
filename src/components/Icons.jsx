@@ -130,3 +130,15 @@ export function RefreshIcon({ className = 'w-3.5 h-3.5' }) {
     </svg>
   )
 }
+
+export function InstallIcon({ className = 'w-4 h-4' }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
+      />
+    </svg>
+  )
+}

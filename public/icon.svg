@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#0b252c" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#14b8a6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="carGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5eead4" />
+      <stop offset="50%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="pinGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#99f6e4" />
+      <stop offset="100%" stop-color="#14b8a6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded App Tile Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect width="512" height="512" rx="112" fill="url(#glow)" />
+  <rect x="10" y="10" width="492" height="492" rx="104" fill="none" stroke="#2dd4bf" stroke-opacity="0.18" stroke-width="4" />
+
+  <!-- Subtle Road Horizon Arc -->
+  <path d="M 88 386 Q 256 356 424 386" fill="none" stroke="#14b8a6" stroke-opacity="0.35" stroke-width="8" stroke-linecap="round" />
+
+  <!-- GPS Pulse Rings & Pin above Car -->
+  <circle cx="256" cy="112" r="34" fill="#14b8a6" fill-opacity="0.14" />
+  <path d="M256 64c-22.1 0-40 17.9-40 40 0 28.5 40 66 40 66s40-37.5 40-66c0-22.1-17.9-40-40-40zm0 54a14 14 0 1 1 0-28 14 14 0 0 1 0 28z" fill="url(#pinGrad)" />
+
+  <!-- Teal Car Silhouette -->
+  <!-- Roof & Cabin -->
+  <path d="M156 232l24-56c6.5-15 21.2-24 37.6-24h76.8c16.4 0 31.1 9 37.6 24l24 56H156z" fill="url(#carGrad)" />
+  <!-- Windshield Cutout -->
+  <path d="M178 226l19-44c3.8-8.8 12.4-14 22-14h74c9.6 0 18.2 5.2 22 14l19 44H178z" fill="#0f172a" fill-opacity="0.88" />
+  <!-- Side Mirrors -->
+  <rect x="100" y="216" width="26" height="16" rx="8" fill="#2dd4bf" />
+  <rect x="386" y="216" width="26" height="16" rx="8" fill="#2dd4bf" />
+
+  <!-- Car Main Body -->
+  <rect x="114" y="226" width="284" height="96" rx="34" fill="url(#carGrad)" />
+
+  <!-- Headlights -->
+  <rect x="134" y="252" width="46" height="22" rx="11" fill="#ccfbf1" />
+  <rect x="332" y="252" width="46" height="22" rx="11" fill="#ccfbf1" />
+
+  <!-- Front Grille Accent -->
+  <rect x="206" y="258" width="100" height="18" rx="9" fill="#0f172a" fill-opacity="0.72" />
+  <rect x="220" y="264" width="72" height="6" rx="3" fill="#2dd4bf" fill-opacity="0.65" />
+
+  <!-- Wheels -->
+  <rect x="136" y="310" width="52" height="44" rx="16" fill="#0f172a" stroke="#14b8a6" stroke-width="6" />
+  <rect x="324" y="310" width="52" height="44" rx="16" fill="#0f172a" stroke="#14b8a6" stroke-width="6" />
+</svg>
