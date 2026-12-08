@@ -1,29 +1,63 @@
 import { haversineMeters } from '../utils/timeSchedule'
 
-/**
- * Fetch road distance & ETA via OSRM, with haversine fallback.
- */
-export async function fetchOsrmLegRoute(lat1, lng1, lat2, lng2) {
+async function queryOsrmRoute(lat1, lng1, lat2, lng2) {
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=false`
     const res = await fetch(url)
     if (!res.ok) throw new Error('OSRM failed')
     const data = await res.json()
     if (data.routes && data.routes.length > 0) {
-      const route = data.routes[0]
-      const km = Math.max(1, Math.round(route.distance / 1000))
-      const etaMins = Math.max(1, Math.round(route.duration / 60))
-      const impliedSpeed = Math.max(10, Math.round(km / (etaMins / 60)))
-      return { km, etaMins, impliedSpeed, estimated: false }
+      return {
+        distanceMeters: data.routes[0].distance,
+        durationSeconds: data.routes[0].duration,
+        estimated: false,
+      }
     }
   } catch {
     // Fallback below when offline or OSRM unavailable.
   }
 
-  const straightKm = haversineMeters(lat1, lng1, lat2, lng2) / 1000
-  const km = Math.max(1, Math.round(straightKm * 1.25))
-  const etaMins = Math.max(1, Math.round((km / 45) * 60))
-  return { km, etaMins, impliedSpeed: 45, estimated: true }
+  const straightMeters = haversineMeters(lat1, lng1, lat2, lng2)
+  const estMeters = straightMeters * 1.25
+  const estSeconds = (estMeters / 1000 / 45) * 3600
+  return {
+    distanceMeters: estMeters,
+    durationSeconds: estSeconds,
+    estimated: true,
+  }
+}
+
+/**
+ * Fetch road distance & ETA via OSRM, with haversine fallback.
+ */
+export async function fetchOsrmLegRoute(lat1, lng1, lat2, lng2) {
+  const { distanceMeters, durationSeconds, estimated } = await queryOsrmRoute(
+    lat1,
+    lng1,
+    lat2,
+    lng2
+  )
+  const km = Math.max(1, Math.round(distanceMeters / 1000))
+  const etaMins = Math.max(1, Math.round(durationSeconds / 60))
+  const impliedSpeed = estimated ? 45 : Math.max(10, Math.round(km / (etaMins / 60)))
+  return { km, etaMins, impliedSpeed, estimated }
+}
+
+/**
+ * Fetch live remaining road distance & ETA from current GPS fix to next waypoint.
+ */
+export async function fetchOsrmLiveRemaining(lat1, lng1, lat2, lng2) {
+  const { distanceMeters, durationSeconds, estimated } = await queryOsrmRoute(
+    lat1,
+    lng1,
+    lat2,
+    lng2
+  )
+  return {
+    distanceMeters,
+    etaMins: Math.max(1, Math.round(durationSeconds / 60)),
+    estimated,
+  }
 }
 
 export function extractPlaceNameFromGmapsText(text) {

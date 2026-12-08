@@ -13,6 +13,7 @@ import {
   buildGoogleMapsDayUrl,
   buildGoogleMapsLegUrl,
   fetchOsrmLegRoute,
+  fetchOsrmLiveRemaining,
 } from './services/geoRouting'
 import {
   computeSchedule,
@@ -89,6 +90,12 @@ export default function App() {
     lastSpeedKmh: null,
     lastAccuracy: null,
   })
+  const [liveRoadState, setLiveRoadState] = useState({
+    wpKey: null,
+    distText: '-- km',
+    etaText: '',
+    loading: false,
+  })
 
   const [gpsModalState, setGpsModalState] = useState({
     isOpen: false,
@@ -104,6 +111,7 @@ export default function App() {
   const watchIdRef = useRef(null)
   const simTimerRef = useRef(null)
   const simProgressRef = useRef(0)
+  const roadFetchRef = useRef({ wpKey: null, time: 0, lat: null, lng: null, seq: 0 })
 
   useEffect(() => {
     appStateRef.current = appState
@@ -237,6 +245,47 @@ export default function App() {
     return day.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null
   }, [])
 
+  const refreshLiveRoadDistance = useCallback(
+    async (lat, lng, wp, { force = false, markLoading = true } = {}) => {
+      if (lat == null || lng == null || !wp) return
+      const wpKey = `${wp.id}:${wp.lat},${wp.lng}`
+      const now = Date.now()
+      const prev = roadFetchRef.current
+
+      if (
+        !force &&
+        prev.wpKey === wpKey &&
+        now - prev.time < 30000 &&
+        prev.lat != null &&
+        haversineMeters(lat, lng, prev.lat, prev.lng) < 250
+      ) {
+        return
+      }
+
+      const seq = prev.seq + 1
+      roadFetchRef.current = { wpKey, time: now, lat, lng, seq }
+      if (markLoading && (force || prev.wpKey !== wpKey)) {
+        setLiveRoadState((s) => ({ ...s, wpKey, loading: true }))
+      }
+
+      const res = await fetchOsrmLiveRemaining(lat, lng, wp.lat, wp.lng)
+      if (roadFetchRef.current.seq !== seq) return
+
+      const rawDist =
+        res.distanceMeters < 1000
+          ? `${Math.round(res.distanceMeters)} m`
+          : `${(res.distanceMeters / 1000).toFixed(2)} km`
+
+      setLiveRoadState({
+        wpKey,
+        distText: res.estimated ? `~${rawDist}` : rawDist,
+        etaText: formatDurationHMM(res.etaMins),
+        loading: false,
+      })
+    },
+    []
+  )
+
   const processGpsPosition = useCallback(
     (lat, lng, speedMps = null, accuracy = null) => {
       const speedKmh =
@@ -254,6 +303,8 @@ export default function App() {
       const nextWp = getNextPendingWaypointFromState(curState)
       if (!nextWp) return
 
+      refreshLiveRoadDistance(lat, lng, nextWp)
+
       const distMeters = haversineMeters(lat, lng, nextWp.lat, nextWp.lng)
       if (curState.autoGeofence && distMeters <= curState.geofenceRadiusMeters) {
         const wpName =
@@ -265,23 +316,68 @@ export default function App() {
         )
       }
     },
-    [getNextPendingWaypointFromState, stampNow, showToast]
+    [getNextPendingWaypointFromState, refreshLiveRoadDistance, stampNow, showToast]
   )
+
+  const nextPendingWp = useMemo(
+    () => activeDay.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null,
+    [activeDay.rows]
+  )
+
+  useEffect(() => {
+    if (gpsState.lastLat === null || gpsState.lastLng === null || !nextPendingWp) return
+    const wpKey = `${nextPendingWp.id}:${nextPendingWp.lat},${nextPendingWp.lng}`
+    if (roadFetchRef.current.wpKey !== wpKey) {
+      void refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
+        force: true,
+        markLoading: false,
+      })
+    }
+  }, [gpsState.lastLat, gpsState.lastLng, nextPendingWp, refreshLiveRoadDistance])
 
   const nextWaypointInfo = useMemo(() => {
     if (gpsState.lastLat === null || gpsState.lastLng === null) {
-      return { name: '--', distText: '-- km' }
+      return {
+        name: '--',
+        airDistText: '-- km',
+        roadDistText: '-- km',
+        roadEtaText: '',
+        roadLoading: false,
+        canRefreshRoad: false,
+      }
     }
-    const nextWp = activeDay.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null)
-    if (!nextWp) {
-      return { name: 'All pinned stops reached', distText: '0.0 km' }
+    if (!nextPendingWp) {
+      return {
+        name: 'All pinned stops reached',
+        airDistText: '0.0 km',
+        roadDistText: '0.0 km',
+        roadEtaText: '',
+        roadLoading: false,
+        canRefreshRoad: false,
+      }
     }
-    const name = nextWp.type === 'drive' ? nextWp.to || 'Destination' : nextWp.label || 'Stop'
-    const distMeters = haversineMeters(gpsState.lastLat, gpsState.lastLng, nextWp.lat, nextWp.lng)
-    const distText =
+    const name =
+      nextPendingWp.type === 'drive' ? nextPendingWp.to || 'Destination' : nextPendingWp.label || 'Stop'
+    const distMeters = haversineMeters(
+      gpsState.lastLat,
+      gpsState.lastLng,
+      nextPendingWp.lat,
+      nextPendingWp.lng
+    )
+    const airDistText =
       distMeters < 1000 ? `${Math.round(distMeters)} m` : `${(distMeters / 1000).toFixed(2)} km`
-    return { name, distText }
-  }, [gpsState.lastLat, gpsState.lastLng, activeDay.rows])
+    const wpKey = `${nextPendingWp.id}:${nextPendingWp.lat},${nextPendingWp.lng}`
+    const hasRoadMatch = liveRoadState.wpKey === wpKey
+
+    return {
+      name,
+      airDistText,
+      roadDistText: hasRoadMatch ? liveRoadState.distText : '...',
+      roadEtaText: hasRoadMatch ? liveRoadState.etaText : '',
+      roadLoading: hasRoadMatch && liveRoadState.loading,
+      canRefreshRoad: true,
+    }
+  }, [gpsState.lastLat, gpsState.lastLng, nextPendingWp, liveRoadState])
 
   function handleToggleLiveGps() {
     if (gpsState.isTracking) {
@@ -865,6 +961,11 @@ export default function App() {
           }))
         }
         onToggleSimulatedDrive={handleToggleSimulatedDrive}
+        onRefreshRoadDistance={() =>
+          refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
+            force: true,
+          })
+        }
       />
 
       <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">

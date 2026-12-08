@@ -9,6 +9,7 @@ export default function GpsTelemetryBar({
   onToggleAutoGeofence,
   onChangeGeofenceRadius,
   onToggleSimulatedDrive,
+  onRefreshRoadDistance,
 }) {
   let dotClass = 'w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 inline-block'
   let statusLabel = 'GPS Standby'
@@ -32,9 +33,9 @@ export default function GpsTelemetryBar({
     <section className="bg-white/70 dark:bg-slate-800/65 backdrop-blur-md text-slate-800 dark:text-slate-100 border-b border-slate-200/80 dark:border-slate-700/80">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-          {/* Left: GPS Status + Unified 3-Metric Telemetry Pill */}
+          {/* Left: GPS Status + Unified 4-Metric Telemetry Pill */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2.5 min-w-[180px]">
+            <div className="flex items-center gap-2.5 min-w-[175px]">
               <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
                 <span className={dotClass} />
               </div>
@@ -53,7 +54,7 @@ export default function GpsTelemetryBar({
               </div>
             </div>
 
-            <div className="inline-flex items-center bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-700/80 rounded-xl divide-x divide-slate-200 dark:divide-slate-700/80 text-xs">
+            <div className="inline-flex flex-wrap items-center bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/90 dark:border-slate-700/80 rounded-xl divide-x divide-slate-200 dark:divide-slate-700/80 text-xs">
               <div className="px-3 py-1.5">
                 <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
                   Speed
@@ -66,17 +67,50 @@ export default function GpsTelemetryBar({
                 <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
                   Next Stop
                 </span>
-                <span className="font-semibold text-amber-700 dark:text-amber-300 truncate max-w-[120px] sm:max-w-[165px] block">
+                <span className="font-semibold text-amber-700 dark:text-amber-300 truncate max-w-[115px] sm:max-w-[155px] block">
                   {nextWaypointInfo.name}
                 </span>
               </div>
-              <div className="px-3 py-1.5">
+              <div
+                className="px-3 py-1.5"
+                title="Straight-line GPS distance (used offline and for Auto-Geofence)"
+              >
                 <span className="text-slate-400 block text-[10px] font-semibold uppercase tracking-wider leading-tight">
-                  Dist. Left
+                  Air Dist.
                 </span>
-                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {nextWaypointInfo.distText}
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                  {nextWaypointInfo.airDistText}
                 </span>
+              </div>
+              <div
+                className="px-3 py-1.5"
+                title="Driving road distance & ETA via OSRM from your current GPS position"
+              >
+                <div className="flex items-center gap-1">
+                  <span className="text-slate-400 text-[10px] font-semibold uppercase tracking-wider leading-tight">
+                    Road Left
+                  </span>
+                  {nextWaypointInfo.canRefreshRoad && (
+                    <button
+                      type="button"
+                      onClick={onRefreshRoadDistance}
+                      title="Refresh live OSRM road distance"
+                      className={`text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition ${
+                        nextWaypointInfo.roadLoading ? 'animate-spin' : ''
+                      }`}
+                    >
+                      ↻
+                    </button>
+                  )}
+                </div>
+                <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums flex items-center gap-1.5">
+                  <span>{nextWaypointInfo.roadDistText}</span>
+                  {nextWaypointInfo.roadEtaText && (
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      ({nextWaypointInfo.roadEtaText})
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           </div>
