@@ -6,9 +6,11 @@ import GpsModal from './components/GpsModal'
 import GpsTelemetryBar from './components/GpsTelemetryBar'
 import HeaderBar from './components/HeaderBar'
 import MobileCardsView from './components/MobileCardsView'
+import SignedOutLanding from './components/SignedOutLanding'
 import SpreadsheetView from './components/SpreadsheetView'
 import ToastContainer from './components/ToastContainer'
 import TripMetaSection from './components/TripMetaSection'
+import TripsLandingPage from './components/TripsLandingPage'
 import { auth } from './firebase'
 import {
   fetchCloudTrips,
@@ -34,7 +36,6 @@ import {
 import {
   buildSummaryText,
   createBlankRow,
-  createEmptyDefaultTrip,
   createSampleTrip,
   exportCsvContent,
   GMAPS_KEY_STORAGE,
@@ -42,14 +43,30 @@ import {
   parseCsvRows,
   propagateDestinationToFollowingRows,
   reverseTripData,
-  STORAGE_KEY,
 } from './utils/tripModel'
 
-const SYNC_META_KEY = 'routepulse_sync_meta_v1'
+function getUserTripsKey(uid) {
+  return `routepulse_trips_v4_${uid}`
+}
 
-function loadInitialSyncMeta() {
+function getUserSyncKey(uid) {
+  return `routepulse_sync_meta_v1_${uid}`
+}
+
+function createEmptyAppState() {
+  return {
+    trips: [],
+    activeTripId: null,
+    viewMode: 'cards',
+    autoGeofence: true,
+    geofenceRadiusMeters: 250,
+  }
+}
+
+function loadUserSyncMeta(uid) {
+  if (!uid) return { dirtyTripIds: [], deletedTripIds: [] }
   try {
-    const raw = localStorage.getItem(SYNC_META_KEY)
+    const raw = localStorage.getItem(getUserSyncKey(uid))
     if (raw) {
       const parsed = JSON.parse(raw)
       return {
@@ -63,23 +80,20 @@ function loadInitialSyncMeta() {
   return { dirtyTripIds: [], deletedTripIds: [] }
 }
 
-function isBlankDefaultTrip(trip) {
-  if (!trip || trip.title !== 'My Road Trip' || (trip.days || []).length !== 1) return false
-  const rows = trip.days[0].rows || []
-  if (rows.length !== 1) return false
-  const r = rows[0]
-  return r.type === 'drive' && !r.from && !r.to && !r.distance && !r.actualStart && !r.actualReach
-}
-
-function loadInitialAppState() {
+function loadUserAppState(uid) {
+  if (!uid) return createEmptyAppState()
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(getUserTripsKey(uid))
     if (raw) {
       const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+      if (Array.isArray(parsed.trips)) {
+        const trips = parsed.trips.map(normalizeTrip)
         return {
-          trips: parsed.trips.map(normalizeTrip),
-          activeTripId: parsed.activeTripId || parsed.trips[0].id,
+          trips,
+          activeTripId:
+            parsed.activeTripId && trips.some((t) => t.id === parsed.activeTripId)
+              ? parsed.activeTripId
+              : trips[0]?.id || null,
           viewMode: parsed.viewMode || 'cards',
           autoGeofence: parsed.autoGeofence !== undefined ? parsed.autoGeofence : true,
           geofenceRadiusMeters: parsed.geofenceRadiusMeters || 250,
@@ -89,20 +103,15 @@ function loadInitialAppState() {
   } catch (e) {
     console.warn('Could not load saved state:', e)
   }
-  const initialTrip = createEmptyDefaultTrip()
-  return {
-    trips: [initialTrip],
-    activeTripId: initialTrip.id,
-    viewMode: 'cards',
-    autoGeofence: true,
-    geofenceRadiusMeters: 250,
-  }
+  return createEmptyAppState()
 }
 
 export default function App() {
-  const [appState, setAppState] = useState(loadInitialAppState)
-  const [syncMeta, setSyncMeta] = useState(loadInitialSyncMeta)
+  const [appState, setAppState] = useState(createEmptyAppState)
+  const [syncMeta, setSyncMeta] = useState({ dirtyTripIds: [], deletedTripIds: [] })
   const [authUser, setAuthUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [pageView, setPageView] = useState('home')
   const [syncStatus, setSyncStatus] = useState('idle')
   const [theme, setTheme] = useState(() => {
     try {
@@ -150,21 +159,23 @@ export default function App() {
 
   useEffect(() => {
     appStateRef.current = appState
+    if (!authUser?.uid) return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState))
+      localStorage.setItem(getUserTripsKey(authUser.uid), JSON.stringify(appState))
     } catch (e) {
       console.warn('Failed to save to localStorage:', e)
     }
-  }, [appState])
+  }, [appState, authUser])
 
   useEffect(() => {
     syncMetaRef.current = syncMeta
+    if (!authUser?.uid) return
     try {
-      localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta))
+      localStorage.setItem(getUserSyncKey(authUser.uid), JSON.stringify(syncMeta))
     } catch {
       // Ignore storage errors.
     }
-  }, [syncMeta])
+  }, [syncMeta, authUser])
 
   useEffect(() => {
     gpsStateRef.current = gpsState
@@ -218,23 +229,6 @@ export default function App() {
         const dirtySet = new Set(meta.dirtyTripIds)
         const deletedSet = new Set(meta.deletedTripIds)
 
-        if (cloudTrips.length === 0) {
-          const localNonBlank = current.trips.filter((t) => !isBlankDefaultTrip(t))
-          if (localNonBlank.length > 0) {
-            setSyncMeta((prev) => ({
-              ...prev,
-              dirtyTripIds: Array.from(
-                new Set([...prev.dirtyTripIds, ...localNonBlank.map((t) => t.id)])
-              ),
-            }))
-          }
-          if (!silent) {
-            showToast('No saved trips in Firebase yet. Click Save to upload.', 'info')
-          }
-          setSyncStatus('idle')
-          return
-        }
-
         const localById = new Map(current.trips.map((t) => [t.id, t]))
         const cloudIds = new Set(cloudTrips.map((t) => t.id))
 
@@ -242,9 +236,7 @@ export default function App() {
           .filter((ct) => !deletedSet.has(ct.id))
           .map((ct) => (dirtySet.has(ct.id) && localById.has(ct.id) ? localById.get(ct.id) : ct))
 
-        const localOnly = current.trips.filter(
-          (lt) => !cloudIds.has(lt.id) && !isBlankDefaultTrip(lt)
-        )
+        const localOnly = current.trips.filter((lt) => !cloudIds.has(lt.id))
         const nextTrips = [...localOnly, ...mergedCloud]
 
         if (localOnly.length > 0) {
@@ -256,18 +248,21 @@ export default function App() {
           }))
         }
 
-        if (nextTrips.length > 0) {
-          setAppState((prev) => ({
-            ...prev,
-            trips: nextTrips,
-            activeTripId: nextTrips.some((t) => t.id === prev.activeTripId)
-              ? prev.activeTripId
-              : nextTrips[0].id,
-          }))
-        }
+        setAppState((prev) => ({
+          ...prev,
+          trips: nextTrips,
+          activeTripId: nextTrips.some((t) => t.id === prev.activeTripId)
+            ? prev.activeTripId
+            : nextTrips[0]?.id || null,
+        }))
 
         if (!silent) {
-          showToast(`Loaded ${cloudTrips.length} trip(s) from Firebase`, 'success')
+          showToast(
+            cloudTrips.length > 0
+              ? `Loaded ${cloudTrips.length} trip(s) from Firebase`
+              : 'No saved trips in Firebase yet.',
+            cloudTrips.length > 0 ? 'success' : 'info'
+          )
         }
       } catch (err) {
         const msg = err?.message || 'Failed to load from Firebase'
@@ -282,27 +277,47 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user)
+      setAuthLoading(false)
       if (user && loadedUidRef.current !== user.uid) {
         loadedUidRef.current = user.uid
+        const userState = loadUserAppState(user.uid)
+        const userSync = loadUserSyncMeta(user.uid)
+        appStateRef.current = userState
+        syncMetaRef.current = userSync
+        setAppState(userState)
+        setSyncMeta(userSync)
+        setPageView('home')
         void pullCloudTrips(user.uid, { silent: true })
       } else if (!user) {
         loadedUidRef.current = null
+        const empty = createEmptyAppState()
+        appStateRef.current = empty
+        syncMetaRef.current = { dirtyTripIds: [], deletedTripIds: [] }
+        setAppState(empty)
+        setSyncMeta({ dirtyTripIds: [], deletedTripIds: [] })
+        setPageView('home')
       }
     })
     return () => unsub()
   }, [pullCloudTrips])
 
   const activeTrip = useMemo(
-    () => appState.trips.find((t) => t.id === appState.activeTripId) || appState.trips[0],
+    () => appState.trips.find((t) => t.id === appState.activeTripId) || appState.trips[0] || null,
     [appState.trips, appState.activeTripId]
   )
 
   const activeDay = useMemo(
-    () => activeTrip.days.find((d) => d.id === activeTrip.activeDayId) || activeTrip.days[0],
+    () =>
+      activeTrip
+        ? activeTrip.days.find((d) => d.id === activeTrip.activeDayId) || activeTrip.days[0]
+        : null,
     [activeTrip]
   )
 
-  const schedule = useMemo(() => computeSchedule(activeDay), [activeDay])
+  const schedule = useMemo(
+    () => (activeDay ? computeSchedule(activeDay) : computeSchedule({ startTime: '06:00', rows: [] })),
+    [activeDay]
+  )
 
   const updateActiveTrip = useCallback(
     (updater) => {
@@ -395,7 +410,9 @@ export default function App() {
   const getNextPendingWaypointFromState = useCallback((stateSnapshot) => {
     const trip =
       stateSnapshot.trips.find((t) => t.id === stateSnapshot.activeTripId) || stateSnapshot.trips[0]
+    if (!trip) return null
     const day = trip.days.find((d) => d.id === trip.activeDayId) || trip.days[0]
+    if (!day) return null
     return day.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null
   }, [])
 
@@ -474,8 +491,9 @@ export default function App() {
   )
 
   const nextPendingWp = useMemo(
-    () => activeDay.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null,
-    [activeDay.rows]
+    () =>
+      activeDay?.rows?.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null,
+    [activeDay]
   )
 
   useEffect(() => {
@@ -649,6 +667,17 @@ export default function App() {
     setAppState((prev) => ({ ...prev, activeTripId: tripId }))
   }
 
+  function handleOpenTrip(tripId) {
+    stopSimulatedDrive()
+    setAppState((prev) => ({ ...prev, activeTripId: tripId }))
+    setPageView('editor')
+  }
+
+  function handleGoHome() {
+    stopSimulatedDrive()
+    setPageView('home')
+  }
+
   function handleSwitchDay(dayId) {
     stopSimulatedDrive()
     setAppState((prev) => ({
@@ -682,6 +711,7 @@ export default function App() {
       activeTripId: newTrip.id,
     }))
     markTripDirty(newTrip.id)
+    setPageView('editor')
     showToast('Started a blank road trip! Enter From & To to begin.', 'success')
   }
 
@@ -726,15 +756,16 @@ export default function App() {
     showToast('Day removed', 'info')
   }
 
-  function handleDuplicateAndReverseTrip() {
-    const clonedTrip = reverseTripData(activeTrip)
+  function handleDuplicateAndReverseTrip(sourceTrip = activeTrip) {
+    if (!sourceTrip) return
+    const clonedTrip = reverseTripData(sourceTrip)
     setAppState((prev) => ({
       ...prev,
       trips: [clonedTrip, ...prev.trips],
       activeTripId: clonedTrip.id,
     }))
     markTripDirty(clonedTrip.id)
-    showToast('Created reversed return trip!', 'success')
+    showToast('Created reversed return trip! Click Save to sync.', 'success')
   }
 
   function handleResetToSampleTrip() {
@@ -745,28 +776,23 @@ export default function App() {
       activeTripId: sample.id,
     }))
     markTripDirty(sample.id)
-    showToast('Restored Jharsuguda–Netarhat sample trip', 'info')
+    showToast('Added Jharsuguda–Netarhat sample trip', 'info')
   }
 
-  function handleDeleteCurrentTrip() {
-    const deletedId = activeTrip.id
-    if (appState.trips.length <= 1) {
-      const blank = createEmptyDefaultTrip()
-      setAppState((prev) => ({
+  function handleDeleteTrip(targetTrip = activeTrip) {
+    if (!targetTrip) return
+    if (!window.confirm(`Delete "${targetTrip.title}"?`)) return
+    const deletedId = targetTrip.id
+    setAppState((prev) => {
+      const remaining = prev.trips.filter((t) => t.id !== deletedId)
+      return {
         ...prev,
-        trips: [blank],
-        activeTripId: blank.id,
-      }))
-    } else {
-      if (!window.confirm(`Delete "${activeTrip.title}"?`)) return
-      setAppState((prev) => {
-        const remaining = prev.trips.filter((t) => t.id !== deletedId)
-        return {
-          ...prev,
-          trips: remaining,
-          activeTripId: remaining[0].id,
-        }
-      })
+        trips: remaining,
+        activeTripId: remaining[0]?.id || null,
+      }
+    })
+    if (appStateRef.current.trips.length <= 1) {
+      setPageView('home')
     }
     markTripDeleted(deletedId)
     setIsExportOpen(false)
@@ -1147,8 +1173,8 @@ export default function App() {
   const unsavedCount = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
 
   const editingGpsRow = useMemo(
-    () => activeDay.rows.find((r) => r.id === gpsModalState.rowId) || null,
-    [activeDay.rows, gpsModalState.rowId]
+    () => activeDay?.rows?.find((r) => r.id === gpsModalState.rowId) || null,
+    [activeDay, gpsModalState.rowId]
   )
 
   return (
@@ -1161,9 +1187,12 @@ export default function App() {
         hasGmapsKey={Boolean(gmapsApiKey)}
         theme={theme}
         authUser={authUser}
+        authLoading={authLoading}
+        pageView={pageView}
         unsavedCount={unsavedCount}
         syncStatus={syncStatus}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onGoHome={handleGoHome}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
         onCloudSave={handleCloudSave}
@@ -1175,76 +1204,98 @@ export default function App() {
         onOpenExportModal={() => setIsExportOpen(true)}
       />
 
-      <GpsTelemetryBar
-        gpsState={gpsState}
-        nextWaypointInfo={nextWaypointInfo}
-        autoGeofence={appState.autoGeofence}
-        geofenceRadiusMeters={appState.geofenceRadiusMeters}
-        onToggleLiveGps={handleToggleLiveGps}
-        onToggleAutoGeofence={(checked) =>
-          setAppState((prev) => ({ ...prev, autoGeofence: checked }))
-        }
-        onChangeGeofenceRadius={(val) =>
-          setAppState((prev) => ({
-            ...prev,
-            geofenceRadiusMeters: parseInt(val, 10) || 250,
-          }))
-        }
-        onToggleSimulatedDrive={handleToggleSimulatedDrive}
-        onRefreshRoadDistance={() =>
-          refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
-            force: true,
-          })
-        }
-      />
-
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
-        <TripMetaSection
-          trip={activeTrip}
-          day={activeDay}
-          schedule={schedule}
-          viewMode={appState.viewMode}
-          onSwitchDay={handleSwitchDay}
-          onAddNewDay={handleAddNewDay}
-          onDeleteActiveDay={handleDeleteActiveDay}
-          onUpdateTripMeta={handleUpdateTripMeta}
-          onUpdateDayMeta={handleUpdateDayMeta}
-          onSetViewMode={(mode) => setAppState((prev) => ({ ...prev, viewMode: mode }))}
-          onOpenFullDayInGoogleMaps={handleOpenFullDayInGoogleMaps}
-          onAddRow={handleAddRow}
-          onDuplicateAndReverseTrip={handleDuplicateAndReverseTrip}
+      {!authUser ? (
+        <SignedOutLanding onSignIn={handleSignIn} authLoading={authLoading} />
+      ) : pageView === 'home' || !activeTrip || !activeDay ? (
+        <TripsLandingPage
+          authUser={authUser}
+          trips={appState.trips}
+          dirtyTripIds={syncMeta.dirtyTripIds}
+          deletedTripIds={syncMeta.deletedTripIds}
+          syncStatus={syncStatus}
+          onOpenTrip={handleOpenTrip}
+          onCreateNewTrip={handleCreateNewTrip}
+          onDuplicateAndReverseTrip={(trip) => handleDuplicateAndReverseTrip(trip)}
+          onDeleteTrip={(trip) => handleDeleteTrip(trip)}
+          onLoadSampleTrip={handleResetToSampleTrip}
+          onCloudSave={handleCloudSave}
+          onCloudPull={handleCloudPull}
+          onOpenImportModal={() => setIsExportOpen(true)}
         />
-
-        {appState.viewMode === 'sheet' ? (
-          <SpreadsheetView
-            bannerTitle={`${activeTrip.title} — ${activeDay.title}`}
-            rows={schedule.rows}
-            onUpdateRowField={handleUpdateRowField}
-            onStampNow={stampNow}
-            onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
-            onDeleteRow={handleDeleteRow}
+      ) : (
+        <>
+          <GpsTelemetryBar
+            gpsState={gpsState}
+            nextWaypointInfo={nextWaypointInfo}
+            autoGeofence={appState.autoGeofence}
+            geofenceRadiusMeters={appState.geofenceRadiusMeters}
+            onToggleLiveGps={handleToggleLiveGps}
+            onToggleAutoGeofence={(checked) =>
+              setAppState((prev) => ({ ...prev, autoGeofence: checked }))
+            }
+            onChangeGeofenceRadius={(val) =>
+              setAppState((prev) => ({
+                ...prev,
+                geofenceRadiusMeters: parseInt(val, 10) || 250,
+              }))
+            }
+            onToggleSimulatedDrive={handleToggleSimulatedDrive}
+            onRefreshRoadDistance={() =>
+              refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
+                force: true,
+              })
+            }
           />
-        ) : (
-          <MobileCardsView
-            rows={schedule.rows}
-            onUpdateRowField={handleUpdateRowField}
-            onMoveRow={handleMoveRow}
-            onDeleteRow={handleDeleteRow}
-            onStampNow={stampNow}
-            onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
-            onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
-            onCalculateOsrmLegDistance={calculateOsrmLegDistance}
-            onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
-          />
-        )}
 
-        <div className="bg-white/80 dark:bg-slate-800/70 backdrop-blur-md border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col items-center justify-center gap-3.5">
-          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 px-3 py-1 rounded-full">
-            Continue Itinerary • {activeDay.title}
-          </span>
-          <AddEventButtons onAddRow={handleAddRow} variant="prominent" />
-        </div>
-      </main>
+          <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
+            <TripMetaSection
+              trip={activeTrip}
+              day={activeDay}
+              schedule={schedule}
+              viewMode={appState.viewMode}
+              onSwitchDay={handleSwitchDay}
+              onAddNewDay={handleAddNewDay}
+              onDeleteActiveDay={handleDeleteActiveDay}
+              onUpdateTripMeta={handleUpdateTripMeta}
+              onUpdateDayMeta={handleUpdateDayMeta}
+              onSetViewMode={(mode) => setAppState((prev) => ({ ...prev, viewMode: mode }))}
+              onOpenFullDayInGoogleMaps={handleOpenFullDayInGoogleMaps}
+              onAddRow={handleAddRow}
+              onDuplicateAndReverseTrip={() => handleDuplicateAndReverseTrip(activeTrip)}
+            />
+
+            {appState.viewMode === 'sheet' ? (
+              <SpreadsheetView
+                bannerTitle={`${activeTrip.title} — ${activeDay.title}`}
+                rows={schedule.rows}
+                onUpdateRowField={handleUpdateRowField}
+                onStampNow={stampNow}
+                onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
+                onDeleteRow={handleDeleteRow}
+              />
+            ) : (
+              <MobileCardsView
+                rows={schedule.rows}
+                onUpdateRowField={handleUpdateRowField}
+                onMoveRow={handleMoveRow}
+                onDeleteRow={handleDeleteRow}
+                onStampNow={stampNow}
+                onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
+                onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
+                onCalculateOsrmLegDistance={calculateOsrmLegDistance}
+                onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
+              />
+            )}
+
+            <div className="bg-white/80 dark:bg-slate-800/70 backdrop-blur-md border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col items-center justify-center gap-3.5">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 px-3 py-1 rounded-full">
+                Continue Itinerary • {activeDay.title}
+              </span>
+              <AddEventButtons onAddRow={handleAddRow} variant="prominent" />
+            </div>
+          </main>
+        </>
+      )}
 
       {gpsModalState.isOpen && editingGpsRow && (
         <GpsModal
@@ -1262,21 +1313,22 @@ export default function App() {
         trips={appState.trips}
         activeTripId={appState.activeTripId}
         onClose={() => setIsTripLibraryOpen(false)}
-        onSwitchTrip={handleSwitchTrip}
+        onSwitchTrip={handleOpenTrip}
         onCreateNewTrip={handleCreateNewTrip}
-        onDuplicateAndReverseTrip={handleDuplicateAndReverseTrip}
+        onDuplicateAndReverseTrip={() => handleDuplicateAndReverseTrip(activeTrip)}
         onResetToSampleTrip={handleResetToSampleTrip}
       />
 
       <ExportModal
         isOpen={isExportOpen}
+        hasActiveTrip={Boolean(activeTrip && activeDay)}
         onClose={() => setIsExportOpen(false)}
         onExportCsv={handleExportCsv}
         onCopySummary={handleCopySummary}
         onExportJson={handleExportJson}
         onImportCsv={handleImportCsv}
         onImportJson={handleImportJson}
-        onDeleteCurrentTrip={handleDeleteCurrentTrip}
+        onDeleteCurrentTrip={() => handleDeleteTrip(activeTrip)}
       />
 
       {isGmapsSettingsOpen && (

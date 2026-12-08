@@ -1,0 +1,292 @@
+import { computeSchedule } from '../utils/timeSchedule'
+import { CarIcon, CloudSaveIcon, PlusIcon, RefreshIcon, RouteIcon, SwapIcon } from './Icons'
+
+function summarizeTrip(trip) {
+  const days = trip.days || []
+  let totalKm = 0
+  let totalEvents = 0
+  let firstOrigin = ''
+  let lastDest = ''
+
+  days.forEach((d) => {
+    const sched = computeSchedule(d)
+    totalKm += sched.totalDist
+    totalEvents += (d.rows || []).length
+    ;(d.rows || []).forEach((r) => {
+      if (r.type === 'drive') {
+        if (!firstOrigin && r.from) firstOrigin = r.from
+        if (r.to) lastDest = r.to
+      }
+    })
+  })
+
+  return {
+    dayCount: days.length,
+    totalKm,
+    totalEvents,
+    firstDate: days[0]?.date || '',
+    routeLabel:
+      firstOrigin && lastDest
+        ? `${firstOrigin} → ${lastDest}`
+        : firstOrigin || lastDest || 'Draft itinerary',
+  }
+}
+
+export default function TripsLandingPage({
+  authUser,
+  trips,
+  dirtyTripIds,
+  deletedTripIds,
+  syncStatus,
+  onOpenTrip,
+  onCreateNewTrip,
+  onDuplicateAndReverseTrip,
+  onDeleteTrip,
+  onLoadSampleTrip,
+  onCloudSave,
+  onCloudPull,
+  onOpenImportModal,
+}) {
+  const dirtySet = new Set(dirtyTripIds)
+  const unsavedCount = dirtyTripIds.length + deletedTripIds.length
+  const isSaving = syncStatus === 'saving'
+  const isLoading = syncStatus === 'loading'
+
+  const summaries = trips.map((t) => ({ trip: t, meta: summarizeTrip(t) }))
+  const totalDays = summaries.reduce((acc, s) => acc + s.meta.dayCount, 0)
+  const totalKmAll = summaries.reduce((acc, s) => acc + s.meta.totalKm, 0)
+
+  const displayName =
+    authUser?.displayName?.split(' ')[0] || authUser?.email?.split('@')[0] || 'Traveler'
+
+  return (
+    <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+      {/* Welcome & Quick Actions Hero */}
+      <section className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-3xl border border-slate-200/90 dark:border-slate-700/75 shadow-xs p-5 sm:p-7">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-3 py-1 rounded-full">
+              <RouteIcon className="w-3.5 h-3.5" />
+              <span>Your Saved Trips Workspace</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Welcome back, {displayName}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
+              Open any saved itinerary to view details or track live GPS, or start a brand-new road
+              trip. Changes stay local until you tap <strong>Save</strong>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onCreateNewTrip}
+              className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-2"
+            >
+              <PlusIcon className="w-4 h-4" />
+              <span>Create New Trip</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenImportModal}
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition"
+            >
+              Import / Backup
+            </button>
+
+            {unsavedCount > 0 && (
+              <button
+                type="button"
+                onClick={onCloudSave}
+                disabled={isSaving || isLoading}
+                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <CloudSaveIcon className="w-4 h-4" />
+                <span>{isSaving ? 'Saving...' : `Save (${unsavedCount})`}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onCloudPull}
+              disabled={isSaving || isLoading}
+              title="Reload saved trips from Firebase"
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-semibold px-3 py-2.5 rounded-xl transition flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshIcon className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Stats Strip */}
+        <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-slate-100 dark:border-slate-700/70">
+          <div className="bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl p-3">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Saved Trips
+            </span>
+            <div className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+              {trips.length}
+            </div>
+          </div>
+          <div className="bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl p-3">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Total Days
+            </span>
+            <div className="text-lg sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+              {totalDays}
+            </div>
+          </div>
+          <div className="bg-slate-50/90 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/70 rounded-2xl p-3">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Planned Distance
+            </span>
+            <div className="text-lg sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+              {totalKmAll} <span className="text-xs font-semibold text-slate-400">km</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Trips Grid */}
+      {isLoading && trips.length === 0 ? (
+        <div className="bg-white/90 dark:bg-slate-800/80 rounded-3xl border border-slate-200 dark:border-slate-700 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          Loading your trips from Firebase...
+        </div>
+      ) : trips.length === 0 ? (
+        <div className="bg-white/90 dark:bg-slate-800/80 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 p-8 sm:p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center mx-auto">
+            <CarIcon className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">No saved trips yet</h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Start a blank itinerary or explore the sample Jharsuguda–Netarhat trip to see how
+              RoutePulse GPS works.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onCreateNewTrip}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center gap-1.5"
+            >
+              <PlusIcon className="w-4 h-4" />
+              <span>Create First Trip</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLoadSampleTrip}
+              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl transition"
+            >
+              Load Sample Trip
+            </button>
+          </div>
+        </div>
+      ) : (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              All Saved Trips ({trips.length})
+            </h3>
+            <button
+              type="button"
+              onClick={onLoadSampleTrip}
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+            >
+              + Add Sample Trip
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {summaries.map(({ trip, meta }) => {
+              const isDirty = dirtySet.has(trip.id)
+              return (
+                <article
+                  key={trip.id}
+                  className="group bg-white/95 dark:bg-slate-800/85 backdrop-blur-md rounded-2xl border border-slate-200/90 dark:border-slate-700/75 hover:border-emerald-400/70 dark:hover:border-emerald-500/50 shadow-xs hover:shadow-md transition p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-extrabold text-base text-slate-900 dark:text-white truncate">
+                          {trip.title || 'Untitled Trip'}
+                        </h4>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {meta.firstDate ? `Starts ${meta.firstDate}` : 'No date set'}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          isDirty
+                            ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                        }`}
+                      >
+                        {isDirty ? 'Unsaved' : 'Saved'}
+                      </span>
+                    </div>
+
+                    <div className="bg-slate-50 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/60 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {meta.routeLabel}
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span>
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {meta.dayCount}
+                        </strong>{' '}
+                        day{meta.dayCount === 1 ? '' : 's'}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {meta.totalEvents}
+                        </strong>{' '}
+                        stop{meta.totalEvents === 1 ? '' : 's'}
+                      </span>
+                      <span>•</span>
+                      <span>
+                        <strong className="text-emerald-600 dark:text-emerald-400">
+                          {meta.totalKm} km
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-700/70">
+                    <button
+                      type="button"
+                      onClick={() => onOpenTrip(trip.id)}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-bold py-2 px-3 rounded-xl shadow-2xs transition"
+                    >
+                      Open Trip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateAndReverseTrip(trip)}
+                      title="Create reversed return trip"
+                      className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-xl transition"
+                    >
+                      <SwapIcon className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTrip(trip)}
+                      title="Delete trip"
+                      className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-900/70 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 px-2.5 py-2 rounded-xl text-xs font-bold transition"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      )}
+    </main>
+  )
+}

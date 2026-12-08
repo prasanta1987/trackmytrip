@@ -6,9 +6,12 @@ export default function HeaderBar({
   hasGmapsKey,
   theme,
   authUser,
+  authLoading,
+  pageView,
   unsavedCount,
   syncStatus,
   onToggleTheme,
+  onGoHome,
   onSignIn,
   onSignOut,
   onCloudSave,
@@ -27,8 +30,14 @@ export default function HeaderBar({
     <header className="bg-white/85 dark:bg-slate-900/90 backdrop-blur-xl text-slate-900 dark:text-white sticky top-0 z-30 shadow-sm dark:shadow-lg dark:shadow-black/20 border-b border-slate-200/80 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white font-extrabold shadow-sm">
+          <button
+            type="button"
+            onClick={() => {
+              if (authUser) onGoHome()
+            }}
+            className="flex items-center gap-3 text-left group"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white font-extrabold shadow-sm group-hover:scale-105 transition-transform">
               <RouteIcon className="w-5 h-5" />
             </div>
             <div>
@@ -39,85 +48,105 @@ export default function HeaderBar({
                 Multi-Trip Road Planner &amp; Live Logger
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <select
-              value={activeTripId || ''}
-              onChange={(e) => onSwitchTrip(e.target.value)}
-              aria-label="Select Saved Trip"
-              className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[140px] sm:max-w-[210px] truncate"
-            >
-              {trips.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
+            {authUser && pageView === 'editor' && (
+              <>
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition"
+                >
+                  ← All Trips
+                </button>
 
-            <button
-              type="button"
-              onClick={onOpenTripLibrary}
-              title="Manage All Trips, Duplicate or Reverse Return Route"
-              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <svg
-                className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
+                {trips.length > 0 && (
+                  <select
+                    value={activeTripId || ''}
+                    onChange={(e) => onSwitchTrip(e.target.value)}
+                    aria-label="Select Saved Trip"
+                    className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[140px] sm:max-w-[200px] truncate"
+                  >
+                    {trips.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onOpenTripLibrary}
+                  title="Manage All Trips, Duplicate or Reverse Return Route"
+                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition hidden sm:flex items-center gap-1.5"
+                >
+                  <svg
+                    className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+                    />
+                  </svg>
+                  <span>Trips</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onCreateNewTrip}
+                  title="Start a Blank Road Trip"
+                  className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1"
+                >
+                  <PlusIcon className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">New Trip</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenExportModal}
+                  title="Export or Import CSV / JSON"
+                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
+                >
+                  <svg
+                    className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                    />
+                  </svg>
+                  <span className="hidden lg:inline">Sheet / Backup</span>
+                  <span className="lg:hidden">Sheet</span>
+                </button>
+              </>
+            )}
+
+            {authUser && (
+              <button
+                type="button"
+                onClick={onOpenGmapsSettings}
+                title="Configure Optional Google Maps API Key"
+                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+                <span
+                  className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`}
                 />
-              </svg>
-              <span>Trips</span>
-            </button>
+                <span className="hidden md:inline">GMaps</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={onOpenGmapsSettings}
-              title="Configure Optional Google Maps API Key"
-              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`}
-              />
-              <span className="hidden md:inline">Google Maps</span>
-              <span className="md:hidden">GMaps</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onCreateNewTrip}
-              title="Start a Blank Road Trip"
-              className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1"
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">New Trip</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenExportModal}
-              title="Export or Import CSV / JSON"
-              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-            >
-              <svg className="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                />
-              </svg>
-              <span className="hidden lg:inline">Sheet / Backup</span>
-              <span className="lg:hidden">Sheet</span>
-            </button>
-
-            {/* Cloud Auth & Manual Save */}
             {authUser ? (
               <div className="flex items-center gap-1.5">
                 <button
@@ -137,11 +166,7 @@ export default function HeaderBar({
                 >
                   <CloudSaveIcon className="w-4 h-4" />
                   <span>
-                    {isSaving
-                      ? 'Saving...'
-                      : hasUnsaved
-                        ? `Save (${unsavedCount})`
-                        : 'Saved'}
+                    {isSaving ? 'Saving...' : hasUnsaved ? `Save (${unsavedCount})` : 'Saved'}
                   </span>
                 </button>
 
@@ -181,11 +206,12 @@ export default function HeaderBar({
               <button
                 type="button"
                 onClick={onSignIn}
-                title="Sign in with Google to save and sync trips to Firebase"
-                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
+                disabled={authLoading}
+                title="Sign in with Google to access your private trips"
+                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5 disabled:opacity-60"
               >
                 <CloudSaveIcon className="w-4 h-4" />
-                <span>Sign In to Save</span>
+                <span>{authLoading ? 'Loading...' : 'Sign In'}</span>
               </button>
             )}
 

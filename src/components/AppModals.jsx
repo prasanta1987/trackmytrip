@@ -128,6 +128,7 @@ export function TripLibraryModal({
 
 export function ExportModal({
   isOpen,
+  hasActiveTrip = true,
   onClose,
   onExportCsv,
   onCopySummary,
@@ -149,43 +150,49 @@ export function ExportModal({
         </div>
 
         <div className="space-y-2.5">
-          <button
-            type="button"
-            onClick={() => onExportCsv(false)}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3 px-4 rounded-xl shadow flex items-center justify-between transition"
-          >
-            <span>Download Active Day (.csv)</span>
-            <span className="text-xs bg-emerald-700 px-2 py-0.5 rounded">Excel / Sheets</span>
-          </button>
+          {hasActiveTrip && (
+            <>
+              <button
+                type="button"
+                onClick={() => onExportCsv(false)}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm py-3 px-4 rounded-xl shadow flex items-center justify-between transition"
+              >
+                <span>Download Active Day (.csv)</span>
+                <span className="text-xs bg-emerald-700 px-2 py-0.5 rounded">Excel / Sheets</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onExportCsv(true)}
-            className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-700/60 font-bold text-sm py-2.5 px-4 rounded-xl flex items-center justify-between transition"
-          >
-            <span>Download Full Multi-Day Trip (.csv)</span>
-            <span className="text-xs text-emerald-700 dark:text-emerald-400">All Days</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => onExportCsv(true)}
+                className="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-700/60 font-bold text-sm py-2.5 px-4 rounded-xl flex items-center justify-between transition"
+              >
+                <span>Download Full Multi-Day Trip (.csv)</span>
+                <span className="text-xs text-emerald-700 dark:text-emerald-400">All Days</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={onCopySummary}
-            className="w-full bg-slate-800 hover:bg-slate-700 text-white dark:bg-slate-900 dark:hover:bg-slate-700 dark:border dark:border-slate-700 font-semibold text-sm py-3 px-4 rounded-xl flex items-center justify-between transition"
-          >
-            <span>Copy WhatsApp / Text Summary</span>
-            <span className="text-xs bg-slate-700 px-2 py-0.5 rounded">Clipboard</span>
-          </button>
+              <button
+                type="button"
+                onClick={onCopySummary}
+                className="w-full bg-slate-800 hover:bg-slate-700 text-white dark:bg-slate-900 dark:hover:bg-slate-700 dark:border dark:border-slate-700 font-semibold text-sm py-3 px-4 rounded-xl flex items-center justify-between transition"
+              >
+                <span>Copy WhatsApp / Text Summary</span>
+                <span className="text-xs bg-slate-700 px-2 py-0.5 rounded">Clipboard</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={onExportJson}
-            className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-700/60 font-semibold text-sm py-3 px-4 rounded-xl flex items-center justify-between transition"
-          >
-            <span>Download Full JSON Backup</span>
-            <span className="text-xs text-indigo-600 dark:text-indigo-400">Includes GPS</span>
-          </button>
+              <button
+                type="button"
+                onClick={onExportJson}
+                className="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-700/60 font-semibold text-sm py-3 px-4 rounded-xl flex items-center justify-between transition"
+              >
+                <span>Download Full JSON Backup</span>
+                <span className="text-xs text-indigo-600 dark:text-indigo-400">Includes GPS</span>
+              </button>
+            </>
+          )}
 
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-700 space-y-2.5">
+          <div
+            className={`${hasActiveTrip ? 'pt-2 border-t border-slate-100 dark:border-slate-700' : ''} space-y-2.5`}
+          >
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Import Itinerary from Excel/Sheets CSV (.csv)
@@ -212,13 +219,17 @@ export function ExportModal({
         </div>
 
         <div className="flex justify-between items-center pt-2 border-t border-slate-100 dark:border-slate-700">
-          <button
-            type="button"
-            onClick={onDeleteCurrentTrip}
-            className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline"
-          >
-            Delete Current Trip
-          </button>
+          {hasActiveTrip ? (
+            <button
+              type="button"
+              onClick={onDeleteCurrentTrip}
+              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+            >
+              Delete Current Trip
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={onClose}
