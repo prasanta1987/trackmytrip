@@ -2,10 +2,13 @@ import { MapPinIcon } from './Icons'
 
 export default function GpsTelemetryBar({
   gpsState,
+  gpsPermission,
   nextWaypointInfo,
   autoGeofence,
   geofenceRadiusMeters,
   onToggleLiveGps,
+  onRequestGpsPermission,
+  onOpenGpsHelp,
   onToggleAutoGeofence,
   onChangeGeofenceRadius,
   onToggleSimulatedDrive,
@@ -117,6 +120,38 @@ export default function GpsTelemetryBar({
 
           {/* Right: GPS & Geofence Action Controls */}
           <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
+            {(gpsPermission === 'prompt' || gpsPermission === 'checking') && !gpsState.isTracking && (
+              <button
+                type="button"
+                onClick={onRequestGpsPermission}
+                className="bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 active:scale-95 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/35 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1.5"
+                title="Grant browser GPS location permission for speed & geofencing"
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                <span>Allow GPS</span>
+              </button>
+            )}
+
+            {(gpsPermission === 'denied' ||
+              gpsPermission === 'insecure' ||
+              gpsPermission === 'unsupported') && (
+              <button
+                type="button"
+                onClick={onOpenGpsHelp}
+                className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 active:scale-95 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/35 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1.5"
+                title="GPS location access is blocked or unavailable — click for fix"
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span>
+                  {gpsPermission === 'denied'
+                    ? 'GPS Blocked — Fix'
+                    : gpsPermission === 'insecure'
+                      ? 'HTTPS Needed'
+                      : 'GPS Unavailable'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleLiveGps}

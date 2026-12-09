@@ -5,6 +5,7 @@ import {
   ConfirmModal,
   ExportModal,
   GmapsSettingsModal,
+  GpsPermissionModal,
   TripLibraryModal,
 } from './components/AppModals'
 import GpsModal from './components/GpsModal'
@@ -121,6 +122,12 @@ function loadUserAppState(uid) {
   return createEmptyAppState()
 }
 
+function detectInitialGpsPermission() {
+  if (typeof window === 'undefined' || !navigator?.geolocation) return 'unsupported'
+  if (!window.isSecureContext) return 'insecure'
+  return 'checking'
+}
+
 export default function App() {
   const [appState, setAppState] = useState(createEmptyAppState)
   const [syncMeta, setSyncMeta] = useState({
@@ -153,6 +160,8 @@ export default function App() {
     lastSpeedKmh: null,
     lastAccuracy: null,
   })
+  const [gpsPermission, setGpsPermission] = useState(() => detectInitialGpsPermission())
+  const [isGpsHelpOpen, setIsGpsHelpOpen] = useState(false)
   const [liveRoadState, setLiveRoadState] = useState({
     wpKey: null,
     distText: '-- km',
@@ -176,6 +185,8 @@ export default function App() {
   const watchIdRef = useRef(null)
   const simTimerRef = useRef(null)
   const simProgressRef = useRef(0)
+  const lastGpsFixRef = useRef(null)
+  const autoPromptedGpsRef = useRef(false)
   const roadFetchRef = useRef({ wpKey: null, time: 0, lat: null, lng: null, seq: 0 })
   const loadedUidRef = useRef(null)
 
@@ -547,15 +558,33 @@ export default function App() {
   )
 
   const processGpsPosition = useCallback(
-    (lat, lng, speedMps = null, accuracy = null) => {
-      const speedKmh =
-        speedMps !== null && !Number.isNaN(speedMps) ? Math.max(0, speedMps * 3.6) : null
+    (lat, lng, speedMps = null, accuracy = null, timestampMs = Date.now()) => {
+      let speedKmh = null
+      if (speedMps !== null && !Number.isNaN(speedMps)) {
+        speedKmh = Math.max(0, speedMps * 3.6)
+      } else if (lastGpsFixRef.current) {
+        const dtSec = (timestampMs - lastGpsFixRef.current.time) / 1000
+        if (dtSec >= 1.5 && dtSec <= 30) {
+          const movedM = haversineMeters(
+            lastGpsFixRef.current.lat,
+            lastGpsFixRef.current.lng,
+            lat,
+            lng
+          )
+          if (movedM >= 8 && (accuracy == null || accuracy <= 50)) {
+            speedKmh = Math.min(220, (movedM / dtSec) * 3.6)
+          } else if (movedM < 5 && (accuracy == null || accuracy <= 30)) {
+            speedKmh = 0
+          }
+        }
+      }
+      lastGpsFixRef.current = { lat, lng, time: timestampMs || Date.now() }
 
       setGpsState((prev) => ({
         ...prev,
         lastLat: lat,
         lastLng: lng,
-        lastSpeedKmh: speedKmh,
+        lastSpeedKmh: speedKmh !== null ? speedKmh : prev.lastSpeedKmh,
         lastAccuracy: accuracy,
       }))
 
@@ -640,6 +669,143 @@ export default function App() {
     }
   }, [gpsState.lastLat, gpsState.lastLng, nextPendingWp, liveRoadState])
 
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !navigator?.geolocation ||
+      !window.isSecureContext
+    ) {
+      return undefined
+    }
+
+    let cancelled = false
+    let permStatus = null
+
+    function handlePermChange() {
+      if (!cancelled && permStatus) {
+        setGpsPermission(permStatus.state)
+      }
+    }
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (cancelled) return
+          permStatus = status
+          setGpsPermission(status.state)
+          status.addEventListener?.('change', handlePermChange)
+        })
+        .catch(() => {
+          if (!cancelled) setGpsPermission('prompt')
+        })
+    } else {
+      const fallbackTimer = setTimeout(() => {
+        if (!cancelled) setGpsPermission('prompt')
+      }, 0)
+      return () => {
+        cancelled = true
+        clearTimeout(fallbackTimer)
+      }
+    }
+
+    return () => {
+      cancelled = true
+      permStatus?.removeEventListener?.('change', handlePermChange)
+    }
+  }, [])
+
+  // Proactively ask for GPS permission once when a trip view opens so speed & geofencing are ready.
+  useEffect(() => {
+    if (!authUser || pageView !== 'trip' || !activeTrip) return undefined
+    if (gpsPermission !== 'prompt' || autoPromptedGpsRef.current) return undefined
+    if (typeof window === 'undefined' || !navigator?.geolocation || !window.isSecureContext) {
+      return undefined
+    }
+
+    autoPromptedGpsRef.current = true
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsPermission('granted')
+        processGpsPosition(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.speed,
+          pos.coords.accuracy,
+          pos.timestamp
+        )
+      },
+      (err) => {
+        if (err.code === 1) {
+          setGpsPermission('denied')
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    )
+
+    return undefined
+  }, [authUser, pageView, activeTrip, gpsPermission, processGpsPosition])
+
+  const startLiveGpsTracking = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setGpsPermission('insecure')
+      setIsGpsHelpOpen(true)
+      showToast('GPS requires HTTPS (open https://startmytrip.web.app or localhost).', 'error')
+      return
+    }
+
+    if (!navigator.geolocation) {
+      setGpsPermission('unsupported')
+      setIsGpsHelpOpen(true)
+      showToast('Geolocation API is not supported on this device/browser.', 'error')
+      return
+    }
+
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
+
+    stopSimulatedDrive()
+    setIsGpsHelpOpen(false)
+    let announcedStart = false
+
+    setGpsState((prev) => ({ ...prev, isTracking: true }))
+    showToast('Requesting live GPS location & speed...', 'info')
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGpsPermission('granted')
+        if (!announcedStart) {
+          announcedStart = true
+          showToast('Live GPS active — speed & geofencing enabled!', 'success')
+        }
+        processGpsPosition(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.speed,
+          pos.coords.accuracy,
+          pos.timestamp
+        )
+      },
+      (err) => {
+        if (err.code === 1) {
+          if (watchIdRef.current !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(watchIdRef.current)
+          }
+          watchIdRef.current = null
+          setGpsState((prev) => ({ ...prev, isTracking: false }))
+          setGpsPermission('denied')
+          setIsGpsHelpOpen(true)
+          showToast('GPS permission denied — allow Location access for speed & geofencing.', 'error')
+          return
+        }
+        showToast(`GPS signal warning: ${err.message}`, 'error')
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+    )
+  }, [processGpsPosition, showToast, stopSimulatedDrive])
+
   function handleToggleLiveGps() {
     if (gpsState.isTracking) {
       if (watchIdRef.current !== null && navigator.geolocation) {
@@ -651,29 +817,7 @@ export default function App() {
       return
     }
 
-    if (!navigator.geolocation) {
-      showToast('Geolocation API is not supported on this device/browser.', 'error')
-      return
-    }
-
-    stopSimulatedDrive()
-    setGpsState((prev) => ({ ...prev, isTracking: true }))
-    showToast('Live phone GPS tracking started!', 'success')
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        processGpsPosition(
-          pos.coords.latitude,
-          pos.coords.longitude,
-          pos.coords.speed,
-          pos.coords.accuracy
-        )
-      },
-      (err) => {
-        showToast(`GPS signal warning: ${err.message}`, 'error')
-      },
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
-    )
+    startLiveGpsTracking()
   }
 
   function handleToggleSimulatedDrive() {
@@ -1555,13 +1699,19 @@ export default function App() {
         <>
           <GpsTelemetryBar
             gpsState={gpsState}
+            gpsPermission={gpsPermission}
             nextWaypointInfo={nextWaypointInfo}
             autoGeofence={appState.autoGeofence}
             geofenceRadiusMeters={appState.geofenceRadiusMeters}
             onToggleLiveGps={handleToggleLiveGps}
-            onToggleAutoGeofence={(checked) =>
+            onRequestGpsPermission={startLiveGpsTracking}
+            onOpenGpsHelp={() => setIsGpsHelpOpen(true)}
+            onToggleAutoGeofence={(checked) => {
               setAppState((prev) => ({ ...prev, autoGeofence: checked }))
-            }
+              if (checked && !gpsState.isTracking && !gpsState.isSimulating) {
+                startLiveGpsTracking()
+              }
+            }}
             onChangeGeofenceRadius={(val) =>
               setAppState((prev) => ({
                 ...prev,
@@ -1698,6 +1848,13 @@ export default function App() {
         onInstall={pwaInstall.promptInstall}
         onDismissBanner={pwaInstall.dismissBanner}
         onCloseGuide={pwaInstall.closeGuide}
+      />
+
+      <GpsPermissionModal
+        isOpen={isGpsHelpOpen}
+        permissionState={gpsPermission}
+        onRetry={startLiveGpsTracking}
+        onClose={() => setIsGpsHelpOpen(false)}
       />
     </>
   )

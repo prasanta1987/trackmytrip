@@ -401,3 +401,142 @@ export function ConfirmModal({
     </div>
   )
 }
+
+export function GpsPermissionModal({
+  isOpen,
+  permissionState,
+  onRetry,
+  onClose,
+}) {
+  useEffect(() => {
+    if (!isOpen) return
+    function onKeyDown(e) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, onClose])
+
+  if (!isOpen) return null
+
+  const isInsecure = permissionState === 'insecure'
+  const isUnsupported = permissionState === 'unsupported'
+  const isDenied = permissionState === 'denied'
+
+  return (
+    <div
+      className="fixed inset-0 bg-slate-900/60 dark:bg-black/75 backdrop-blur-xs z-[60] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gps-permission-modal-title"
+        className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-700 pb-3">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                isDenied || isInsecure || isUnsupported
+                  ? 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/30'
+                  : 'bg-teal-50 text-teal-600 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+              }`}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z"
+                />
+              </svg>
+            </div>
+            <div>
+              <h3 id="gps-permission-modal-title" className="font-bold text-base text-slate-900 dark:text-white">
+                {isInsecure
+                  ? 'HTTPS Required for GPS'
+                  : isUnsupported
+                    ? 'GPS Not Supported'
+                    : isDenied
+                      ? 'Location Permission Blocked'
+                      : 'Allow GPS Location Access'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Live GPS speed, distance left, and Auto-Geofence arrival need location access.
+              </p>
+            </div>
+          </div>
+          <CloseButton onClick={onClose} />
+        </div>
+
+        {isInsecure ? (
+          <div className="text-xs text-slate-700 dark:text-slate-300 bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/60 rounded-xl p-3.5 leading-relaxed">
+            Browsers block GPS location on non-HTTPS addresses. Open the app over{' '}
+            <strong>HTTPS</strong> (such as{' '}
+            <code className="font-mono font-semibold">https://startmytrip.web.app</code> or{' '}
+            <code className="font-mono font-semibold">https://localhost:5173</code>) so the browser
+            can ask for GPS permission.
+          </div>
+        ) : isUnsupported ? (
+          <div className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 leading-relaxed">
+            This browser or device does not expose the Geolocation API. Try Chrome, Edge, or Safari
+            on a phone or location-enabled computer.
+          </div>
+        ) : isDenied ? (
+          <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 p-3.5 space-y-1.5">
+              <div className="font-bold text-slate-900 dark:text-white">
+                Android / Desktop Chrome &amp; Edge
+              </div>
+              <p className="leading-relaxed">
+                Tap the <strong>Lock / Site Settings icon</strong> in the address bar →{' '}
+                <strong>Permissions → Location → Allow</strong>, then tap <strong>Retry GPS</strong>.
+              </p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 p-3.5 space-y-1.5">
+              <div className="font-bold text-slate-900 dark:text-white">
+                iPhone / iPad (iOS Safari &amp; Home Screen App)
+              </div>
+              <p className="leading-relaxed">
+                Open <strong>Settings → Privacy &amp; Security → Location Services</strong> (ensure{' '}
+                <strong>ON</strong>), then set <strong>Safari Websites</strong> to{' '}
+                <strong>While Using the App</strong>.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="text-xs text-slate-700 dark:text-slate-300 bg-teal-50 dark:bg-teal-950/35 border border-teal-200 dark:border-teal-800/60 rounded-xl p-3.5 leading-relaxed">
+            Click <strong>Allow &amp; Start GPS</strong> below and choose <strong>Allow</strong>{' '}
+            in the browser popup to enable live speed (km/h), live distance countdown, and{' '}
+            <strong>Auto-Geofence</strong> arrival stamping.
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 px-3.5 py-2 rounded-xl transition"
+          >
+            Close
+          </button>
+          {!isInsecure && !isUnsupported && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition active:scale-95"
+            >
+              {isDenied ? 'Retry GPS Permission' : 'Allow & Start GPS'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

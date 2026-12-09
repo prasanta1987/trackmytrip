@@ -1,64 +1,60 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRegisterSW } from 'virtual:pwa-register/react'
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.0'
-const BUILD_ID = import.meta.env.VITE_BUILD_ID || ''
-const RELOADED_BUILD_KEY = 'routepulse_reloaded_build_id'
+const INITIAL_VERSION = import.meta.env.VITE_APP_VERSION || '1.0.0'
+const RELOADED_CACHE_KEY = 'routepulse_reloaded_sw_cache'
+
+function extractVersionFromCacheName(cacheName) {
+  if (!cacheName) return null
+  const match = cacheName.match(/v?(\d+\.\d+\.\d+(?:[-+.\w]*)?)$/)
+  return match?.[1] || cacheName
+}
+
+function parseSwCacheName(swText) {
+  if (!swText) return null
+  const match = swText.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/)
+  return match?.[1] || null
+}
 
 /**
- * Detects new app versions via both Workbox SW updates and /version.json,
- * then self-updates the PWA automatically.
+ * Registers /sw.js (copied from public/sw.js outside dist) and automatically
+ * detects version/CACHE_NAME updates so the PWA reloads itself seamlessly.
  */
 export function usePwaAutoUpdate(onToast) {
+  const [appVersion, setAppVersion] = useState(INITIAL_VERSION)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+
   const swRegRef = useRef(null)
   const updatingRef = useRef(false)
+  const currentCacheNameRef = useRef(null)
   const hadControllerAtMountRef = useRef(
     typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
   )
 
-  const { updateServiceWorker } = useRegisterSW({
-    onRegisteredSW(_swUrl, registration) {
-      if (registration) {
-        swRegRef.current = registration
-      }
-    },
-    onNeedRefresh() {
-      if (updatingRef.current) return
-      updatingRef.current = true
-      onToast?.('Updating RoutePulse GPS to the latest version...', 'info')
-      void updateServiceWorker(true)
-    },
-  })
-
-  const triggerReloadToNewVersion = useCallback(
-    async (remoteVersion, remoteBuildId) => {
+  const triggerReload = useCallback(
+    (nextVersion, nextCacheName) => {
       if (updatingRef.current) return
       updatingRef.current = true
 
       try {
-        sessionStorage.setItem(RELOADED_BUILD_KEY, remoteBuildId || remoteVersion)
+        if (nextCacheName) {
+          sessionStorage.setItem(RELOADED_CACHE_KEY, nextCacheName)
+        }
       } catch {
         // Ignore sessionStorage errors.
       }
 
       onToast?.(
-        `New version v${remoteVersion} available — updating app...`,
+        nextVersion
+          ? `New version v${nextVersion} detected — updating app...`
+          : 'App updated to latest version — reloading...',
         'success'
       )
 
-      try {
-        await swRegRef.current?.update()
-        await updateServiceWorker(true)
-      } catch {
-        // Fallback reload below.
-      }
-
       setTimeout(() => {
         window.location.reload()
-      }, 900)
+      }, 700)
     },
-    [onToast, updateServiceWorker]
+    [onToast]
   )
 
   const checkForUpdate = useCallback(
@@ -67,52 +63,86 @@ export function usePwaAutoUpdate(onToast) {
       if (manual) setCheckingUpdate(true)
 
       try {
-        await swRegRef.current?.update()
+        const reg = swRegRef.current || (await navigator.serviceWorker?.getRegistration?.('/'))
+        if (reg) {
+          swRegRef.current = reg
+          await reg.update()
+        }
 
-        const res = await fetch(`/version.json?t=${Date.now()}`, {
-          cache: 'no-store',
-        })
+        const res = await fetch(`/sw.js?t=${Date.now()}`, { cache: 'no-store' })
         if (res.ok) {
-          const remote = await res.json()
-          const remoteBuildId = remote.buildId || ''
-          const remoteVersion = remote.version || APP_VERSION
-          let alreadyReloaded = ''
-          try {
-            alreadyReloaded = sessionStorage.getItem(RELOADED_BUILD_KEY) || ''
-          } catch {
-            // Ignore storage errors.
+          const swText = await res.text()
+          const remoteCacheName = parseSwCacheName(swText)
+          const remoteVersion = extractVersionFromCacheName(remoteCacheName)
+
+          if (remoteVersion) {
+            setAppVersion(remoteVersion)
           }
 
-          const hasNewerVersion =
-            remoteVersion !== APP_VERSION ||
-            (remoteBuildId && BUILD_ID && remoteBuildId !== BUILD_ID)
+          if (remoteCacheName) {
+            let alreadyReloaded = ''
+            try {
+              alreadyReloaded = sessionStorage.getItem(RELOADED_CACHE_KEY) || ''
+            } catch {
+              // Ignore storage errors.
+            }
 
-          if (hasNewerVersion && alreadyReloaded !== (remoteBuildId || remoteVersion)) {
-            await triggerReloadToNewVersion(remoteVersion, remoteBuildId)
-            return
+            const prevCacheName = currentCacheNameRef.current
+            if (!prevCacheName) {
+              currentCacheNameRef.current = remoteCacheName
+              // Also catch if this running bundle was built with a different initial version
+              // than /sw.js and hasn't reloaded into that cache name yet.
+              if (
+                remoteVersion &&
+                remoteVersion !== INITIAL_VERSION &&
+                alreadyReloaded !== remoteCacheName
+              ) {
+                await reg?.update().catch(() => {})
+                triggerReload(remoteVersion, remoteCacheName)
+                return
+              }
+            } else if (remoteCacheName !== prevCacheName && alreadyReloaded !== remoteCacheName) {
+              await reg?.update().catch(() => {})
+              triggerReload(remoteVersion, remoteCacheName)
+              return
+            }
           }
         }
 
         if (manual) {
-          onToast?.(`RoutePulse GPS v${APP_VERSION} is up to date`, 'info')
+          onToast?.(`RoutePulse GPS v${appVersion} is up to date`, 'info')
         }
       } catch {
         if (manual) {
-          onToast?.(`Running v${APP_VERSION} (offline — update check skipped)`, 'info')
+          onToast?.(`Running v${appVersion} (offline — update check skipped)`, 'info')
         }
       } finally {
         if (manual) setCheckingUpdate(false)
       }
     },
-    [onToast, triggerReloadToNewVersion]
+    [appVersion, onToast, triggerReload]
   )
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void checkForUpdate(false)
-    }, 3000)
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return undefined
 
-    const interval = setInterval(() => {
+    let active = true
+
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        if (!active) return
+        swRegRef.current = reg
+      })
+      .catch((err) => {
+        console.warn('RoutePulse PWA ServiceWorker registration failed:', err)
+      })
+
+    const startupTimer = setTimeout(() => {
+      void checkForUpdate(false)
+    }, 2000)
+
+    const periodicTimer = setInterval(() => {
       void checkForUpdate(false)
     }, 5 * 60 * 1000)
 
@@ -122,34 +152,31 @@ export function usePwaAutoUpdate(onToast) {
       }
     }
 
-    function handleControllerChange() {
-      if (!hadControllerAtMountRef.current || updatingRef.current) return
-      updatingRef.current = true
-      onToast?.('App updated to latest version — reloading...', 'success')
-      setTimeout(() => {
-        window.location.reload()
-      }, 600)
+    function handleOnline() {
+      void checkForUpdate(false)
     }
 
-    function handleOnline() {
-      checkForUpdate(false)
+    function handleControllerChange() {
+      if (!hadControllerAtMountRef.current || updatingRef.current) return
+      triggerReload(null, currentCacheNameRef.current)
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('online', handleOnline)
-    navigator.serviceWorker?.addEventListener('controllerchange', handleControllerChange)
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange)
 
     return () => {
-      clearTimeout(timer)
-      clearInterval(interval)
+      active = false
+      clearTimeout(startupTimer)
+      clearInterval(periodicTimer)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('online', handleOnline)
-      navigator.serviceWorker?.removeEventListener('controllerchange', handleControllerChange)
+      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange)
     }
-  }, [checkForUpdate, onToast])
+  }, [checkForUpdate, triggerReload])
 
   return {
-    appVersion: APP_VERSION,
+    appVersion,
     checkingUpdate,
     checkForUpdate: () => checkForUpdate(true),
   }

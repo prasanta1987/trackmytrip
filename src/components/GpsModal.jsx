@@ -56,6 +56,10 @@ export default function GpsModal({ row, field, onClose, onSave, onToast }) {
   }
 
   function handleUseCurrentGps() {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      onToast('GPS requires HTTPS (open https://startmytrip.web.app or localhost)', 'error')
+      return
+    }
     if (!navigator.geolocation) {
       onToast('Geolocation not supported by this browser', 'error')
       return
