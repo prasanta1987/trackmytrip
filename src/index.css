@@ -84,3 +84,27 @@ body {
 :root.dark .sheet-scroll::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
+
+.cockpit-grid {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+:root.dark .cockpit-grid {
+  background-image: radial-gradient(rgba(45, 212, 191, 0.08) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@keyframes hudFlowX {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.hud-beam-x {
+  background-size: 200% 100%;
+  animation: hudFlowX 2.6s linear infinite;
+}

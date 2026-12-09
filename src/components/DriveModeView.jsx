@@ -157,20 +157,25 @@ export default function DriveModeView({
   const liveSpeedKmh = gpsState.lastSpeedKmh
   const plannedSpeed = parseFloat(activeRow?.speed) || 0
 
-  const speedDisplay =
+  const numericSpeed =
+    liveSpeedKmh != null ? Math.round(liveSpeedKmh) : plannedSpeed > 0 ? Math.round(plannedSpeed) : null
+  const speedDisplay = numericSpeed !== null ? `${numericSpeed}` : '--'
+  const speedTag =
     liveSpeedKmh != null
-      ? `${Math.round(liveSpeedKmh)}`
+      ? gpsState.isSimulating
+        ? 'SIM'
+        : 'LIVE'
       : plannedSpeed > 0
-        ? `${Math.round(plannedSpeed)}`
-        : '--'
+        ? 'PLAN'
+        : 'IDLE'
   const speedSub =
     liveSpeedKmh != null
       ? gpsState.isSimulating
-        ? 'Simulated speed'
-        : 'Live GPS speed'
+        ? 'Simulated telemetry'
+        : 'Live GPS velocity'
       : plannedSpeed > 0
-        ? 'Planned speed'
-        : 'Start GPS for speed'
+        ? 'Target cruise speed'
+        : 'Acquiring GPS speed'
 
   const actualStartMins = parseTimeToMins(activeRow?.actualStart)
   const actualReachMins = parseTimeToMins(activeRow?.actualReach)
@@ -192,8 +197,14 @@ export default function DriveModeView({
     etaDisplay = formatMinsTo12H(Math.round(nowMins + minsLeft))
     etaSub = `${formatDurationHMM(minsLeft)} left @ ${Math.round(liveSpeedKmh)} km/h`
   } else if (gpsRunning && liveSpeedKmh != null && liveSpeedKmh < 3) {
-    etaDisplay = 'Paused'
-    etaSub = `${remainingKm.toFixed(1)} km left • 0 km/h`
+    if (plannedSpeed > 0 && remainingKm > 0) {
+      const minsLeft = (remainingKm / plannedSpeed) * 60
+      etaDisplay = `~${formatMinsTo12H(Math.round(nowMins + minsLeft))}`
+      etaSub = `0 km/h • est. @ ${Math.round(plannedSpeed)} km/h`
+    } else {
+      etaDisplay = 'Paused'
+      etaSub = `${remainingKm.toFixed(1)} km left • 0 km/h`
+    }
   } else if (plannedSpeed > 0 && remainingKm > 0) {
     const minsLeft = (remainingKm / plannedSpeed) * 60
     etaDisplay = `~${formatMinsTo12H(Math.round(nowMins + minsLeft))}`
@@ -227,24 +238,26 @@ export default function DriveModeView({
   }
 
   const upcomingRows = activeIdx >= 0 ? rows.slice(activeIdx + 1, activeIdx + 4) : []
+  const speedPct = numericSpeed !== null ? Math.min(100, Math.round((numericSpeed / 120) * 100)) : 0
+  const hudMilestones = [20, 40, 60, 80]
 
   return (
-    <div className="fixed inset-0 z-30 overflow-y-auto bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Slim Full-Screen Driver Top Bar */}
-      <header className="sticky top-0 z-10 bg-white/90 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2.5">
+    <div className="fixed inset-0 z-30 overflow-y-auto bg-gradient-to-br from-slate-100 via-teal-50/40 to-indigo-50/60 dark:from-[#030712] dark:via-[#07111f] dark:to-[#090d1f] text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Slim Futuristic Glass Header */}
+      <header className="sticky top-0 z-10 bg-white/80 dark:bg-slate-950/75 backdrop-blur-2xl border-b border-slate-200/80 dark:border-teal-500/20 px-3 sm:px-6 py-2.5 shadow-xs dark:shadow-lg dark:shadow-black/30">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={onExitDriveMode}
-              className="bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-white text-xs sm:text-sm font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0"
+              className="bg-slate-900 hover:bg-slate-800 dark:bg-white/10 dark:hover:bg-white/15 dark:border dark:border-white/15 active:scale-95 text-white text-xs sm:text-sm font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0"
             >
               <span>←</span>
-              <span>Exit Drive Mode</span>
+              <span>Exit Cockpit</span>
             </button>
 
             <div className="min-w-0 hidden sm:block">
-              <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+              <div className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
                 {trip.title}
               </div>
               <div className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 truncate">
@@ -257,7 +270,7 @@ export default function DriveModeView({
                 value={day.id}
                 onChange={(e) => onSwitchDay(e.target.value)}
                 aria-label="Switch trip day"
-                className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold rounded-xl px-2.5 py-2 text-slate-800 dark:text-slate-100"
+                className="bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-xs font-bold rounded-xl px-2.5 py-2 text-slate-800 dark:text-slate-100"
               >
                 {trip.days.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -269,12 +282,12 @@ export default function DriveModeView({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {/* Live GPS status pill */}
-            <div className="inline-flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold">
+            {/* Telemetry Signal Badge */}
+            <div className="inline-flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 border border-slate-200 dark:border-teal-500/25 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
                   gpsState.isTracking
-                    ? 'bg-emerald-500 gps-pulse'
+                    ? 'bg-emerald-500 gps-pulse shadow-[0_0_8px_rgba(16,185,129,0.9)]'
                     : gpsState.isSimulating
                       ? 'bg-indigo-500 gps-pulse'
                       : 'bg-slate-400'
@@ -282,13 +295,13 @@ export default function DriveModeView({
               />
               <span className="hidden md:inline">
                 {gpsState.isTracking
-                  ? 'GPS Active'
+                  ? 'GPS LOCK'
                   : gpsState.isSimulating
-                    ? 'Simulating'
-                    : 'GPS Standby'}
+                    ? 'SIM HUD'
+                    : 'GPS STANDBY'}
               </span>
               {gpsState.lastAccuracy !== null && (
-                <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] font-mono text-teal-600 dark:text-teal-400">
                   ±{Math.round(gpsState.lastAccuracy)}m
                 </span>
               )}
@@ -316,20 +329,20 @@ export default function DriveModeView({
               </button>
             )}
 
-            {/* Quick Auto-Geofence control */}
-            <label className="hidden sm:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+            {/* Quick Geofence pill */}
+            <label className="hidden sm:flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-semibold cursor-pointer">
               <input
                 type="checkbox"
                 checked={autoGeofence}
                 onChange={(e) => onToggleAutoGeofence(e.target.checked)}
-                className="w-3.5 h-3.5 accent-emerald-600 rounded"
+                className="w-3.5 h-3.5 accent-teal-500 rounded"
               />
               <span>Geofence</span>
               <select
                 value={String(geofenceRadiusMeters)}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => onChangeGeofenceRadius(e.target.value)}
-                className="bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono rounded-lg px-1 py-0.5 border border-slate-200 dark:border-slate-700"
+                className="bg-slate-50 dark:bg-slate-800 text-teal-700 dark:text-teal-300 text-[11px] font-mono rounded-lg px-1 py-0.5 border border-slate-200 dark:border-slate-700"
               >
                 <option value="100">100m</option>
                 <option value="250">250m</option>
@@ -354,7 +367,7 @@ export default function DriveModeView({
               type="button"
               onClick={onToggleTheme}
               aria-label="Toggle Light/Dark theme"
-              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 p-2 rounded-xl border border-slate-200 dark:border-slate-700 transition"
+              className="bg-white/80 hover:bg-slate-100 dark:bg-slate-900/90 dark:hover:bg-slate-800 p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 transition"
             >
               {theme === 'dark' ? (
                 <SunIcon className="w-4 h-4 text-amber-300" />
@@ -366,13 +379,13 @@ export default function DriveModeView({
         </div>
       </header>
 
-      {/* Main Full-Screen Cockpit Body */}
+      {/* Main Cockpit Body */}
       {!activeRow ? (
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 max-w-md w-full text-center space-y-3 shadow-lg">
+          <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl p-8 max-w-md w-full text-center space-y-3 shadow-xl">
             <div className="text-lg font-extrabold">No itinerary legs yet in {day.title}</div>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Add a Drive Leg or Break/Stop first, then open Drive Mode.
+              Add a Drive Leg or Break/Stop first, then launch Drive Mode.
             </p>
             <button
               type="button"
@@ -384,8 +397,8 @@ export default function DriveModeView({
           </div>
         </main>
       ) : (
-        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 sm:py-5 flex flex-col justify-between gap-4">
-          {/* Mobile Title Badge */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 sm:py-5 flex flex-col justify-between gap-3.5 sm:gap-4">
+          {/* Mobile Title Pill */}
           <div className="flex items-center justify-between gap-2 sm:hidden">
             <div className="min-w-0">
               <div className="text-xs font-extrabold text-teal-600 dark:text-teal-400 uppercase tracking-wider truncate">
@@ -400,147 +413,169 @@ export default function DriveModeView({
             </span>
           </div>
 
-          {/* HERO SINGLE-CARD ROUTE PROGRESS SECTION
-              PC / Tablet (md+): Single card with FROM (left) + Stats (center) + TO (right) above a full-width left->right progress bar.
-              Mobile (< md): Single card vertical view with bottom->top progress bar on the left alongside TO (top) + Stats (middle) + FROM (bottom). */}
-          <section className="flex-1 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-6 flex flex-col justify-center">
-            {/* MOBILE VERTICAL SINGLE-CARD VIEW */}
-            <div className="md:hidden flex items-stretch gap-4 min-h-[280px] flex-1">
-              {/* Vertical Bottom -> Top Progress Bar Column */}
+          {/* FUTURISTIC SINGLE-CARD ROUTE HUD */}
+          <section className="relative overflow-hidden flex-1 rounded-3xl cockpit-grid bg-white/90 dark:bg-slate-900/85 backdrop-blur-2xl border border-slate-200/90 dark:border-teal-500/25 shadow-xl dark:shadow-[0_20px_60px_-15px_rgba(0,0,0,0.75)] p-4 sm:p-6 lg:p-7 flex flex-col justify-center">
+            {/* Subtle Futuristic Ambient Glows */}
+            <div className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-teal-500/10 dark:bg-teal-400/10 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-indigo-500/10 dark:bg-indigo-500/15 blur-3xl" />
+            <div className="pointer-events-none absolute top-0 inset-x-10 h-[2px] bg-gradient-to-r from-transparent via-teal-400/70 to-transparent" />
+
+            {/* MOBILE VERTICAL COCKPIT HUD (< md) */}
+            <div className="md:hidden relative z-10 flex items-stretch gap-4 min-h-[290px] flex-1">
+              {/* Vertical Energy Highway Bar (Bottom -> Top) */}
               <div className="relative w-14 shrink-0 flex flex-col items-center justify-between py-1">
                 <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center border shrink-0 z-10 ${
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center border shrink-0 z-10 shadow-sm ${
                     isAllDone || activeRow.actualReach
-                      ? 'bg-emerald-600 border-emerald-200 text-white'
-                      : 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-700 dark:text-emerald-300'
+                      ? 'bg-emerald-500 border-emerald-200 text-white shadow-[0_0_16px_rgba(16,185,129,0.65)]'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-400/50 dark:text-emerald-300'
                   }`}
                 >
-                  <FlagIcon className="w-3.5 h-3.5" />
+                  <FlagIcon className="w-4 h-4" />
                 </div>
 
-                <div className="relative flex-1 w-3 my-2 rounded-full bg-slate-200 dark:bg-slate-800">
+                <div className="relative flex-1 w-3 my-2.5 rounded-full bg-slate-200/90 dark:bg-slate-800/90 border border-slate-300/60 dark:border-white/10">
+                  {hudMilestones.map((m) => (
+                    <span
+                      key={m}
+                      className="absolute left-0 right-0 h-px bg-slate-400/40 dark:bg-white/15"
+                      style={{ bottom: `${m}%` }}
+                    />
+                  ))}
+
                   <div
-                    className="absolute bottom-0 left-0 right-0 rounded-full bg-gradient-to-t from-indigo-500 via-teal-500 to-emerald-400 transition-all duration-700 ease-out"
+                    className="absolute bottom-0 left-0 right-0 rounded-full bg-gradient-to-t from-indigo-500 via-teal-400 to-emerald-300 transition-all duration-700 ease-out shadow-[0_0_14px_rgba(20,184,166,0.65)]"
                     style={{ height: `${progressPct}%` }}
                   />
 
-                  {/* Moving Car sliding UP from 0% (bottom) -> 100% (top) */}
+                  {/* Futuristic Moving Car Capsule */}
                   <div
                     className="absolute left-1/2 -translate-x-1/2 translate-y-1/2 transition-all duration-700 ease-out z-10"
                     style={{ bottom: `${Math.max(4, Math.min(96, progressPct))}%` }}
                   >
                     <div
-                      className={`w-12 h-12 rounded-2xl shadow-lg border-2 flex items-center justify-center ${
+                      className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${
                         isAllDone || activeRow.actualReach
-                          ? 'bg-emerald-600 border-emerald-200 text-white'
-                          : 'bg-teal-600 border-white dark:border-slate-900 text-white'
-                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-500/35' : ''}`}
+                          ? 'bg-gradient-to-br from-emerald-400 to-teal-600 border-white text-white shadow-[0_0_24px_rgba(16,185,129,0.8)]'
+                          : 'bg-gradient-to-br from-teal-400 to-cyan-600 border-white dark:border-slate-950 text-white shadow-[0_0_24px_rgba(20,184,166,0.75)]'
+                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-400/30' : ''}`}
                     >
                       <CarIcon className="w-6 h-6" />
                     </div>
                   </div>
                 </div>
 
-                <span className="w-4 h-4 rounded-full bg-indigo-500 ring-4 ring-indigo-500/20 shrink-0 z-10" />
+                <span className="w-4 h-4 rounded-full bg-indigo-500 ring-4 ring-indigo-500/25 shadow-[0_0_12px_rgba(99,102,241,0.7)] shrink-0 z-10" />
               </div>
 
-              {/* Mobile Stacked Content: TO (top) -> Stats (middle) -> FROM (bottom) */}
+              {/* Mobile Stacked Telemetry: TO (top) -> HUD Stats (middle) -> FROM (bottom) */}
               <div className="flex-1 flex flex-col justify-between gap-3 min-w-0">
                 {/* TOP: Destination */}
-                <div className="rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/50 p-3">
+                <div className="rounded-2xl bg-gradient-to-br from-emerald-50/90 to-teal-50/60 dark:from-emerald-950/45 dark:to-slate-900/80 border border-emerald-200/90 dark:border-emerald-500/30 p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-                      Next To / Destination
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">
+                      Target Waypoint
                     </span>
-                    <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                      {actualReachMins !== null
-                        ? `✓ ${formatMinsTo12H(actualReachMins)}`
-                        : `Plan ${formatMinsTo12H(activeRow.plannedReachMins)}`}
-                    </span>
+                    <FlagIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   </div>
-                  <div className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight break-words mt-0.5">
+                  <div className="text-xl font-black text-slate-900 dark:text-white leading-tight break-words mt-0.5">
                     {toLabel}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <span>Plan {formatMinsTo12H(activeRow.plannedReachMins)}</span>
+                    {actualReachMins !== null ? (
+                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                        • ✓ {formatMinsTo12H(actualReachMins)}
+                      </span>
+                    ) : (
+                      <span className="text-teal-700 dark:text-teal-300 font-bold">
+                        • ETA {etaDisplay}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {/* MIDDLE: Live Progress Statistics */}
-                <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-2">
+                {/* MIDDLE: Futuristic HUD Readout */}
+                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-950/60 border border-slate-200/80 dark:border-teal-500/20 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                       {legKindLabel}
                     </span>
-                    <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30">
+                    <span className="text-xs font-mono font-extrabold px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30">
                       {progressPct}%
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div className="grid grid-cols-2 gap-2.5 text-xs font-mono">
                     <div>
-                      <span className="block text-[10px] uppercase text-slate-400 font-sans font-bold">
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-400 font-sans font-bold">
                         Remaining
                       </span>
-                      <span className="font-bold text-teal-700 dark:text-teal-300">
+                      <span className="text-sm font-extrabold text-teal-700 dark:text-teal-300">
                         {remainingKm.toFixed(1)} km
-                        {totalLegKm > 0 ? ` / ${totalLegKm.toFixed(1)}` : ''}
                       </span>
                     </div>
                     <div>
-                      <span className="block text-[10px] uppercase text-slate-400 font-sans font-bold">
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-400 font-sans font-bold">
                         Covered
                       </span>
-                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                      <span className="text-sm font-extrabold text-slate-700 dark:text-slate-200">
                         {coveredKm.toFixed(1)} km
                       </span>
                     </div>
                   </div>
                 </div>
 
-                {/* BOTTOM: Current From */}
-                <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-3">
+                {/* BOTTOM: Current Origin */}
+                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/90 dark:border-indigo-500/25 p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
-                      Current From
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-indigo-600 dark:text-indigo-400">
+                      Origin Point
                     </span>
-                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      {actualStartMins !== null
-                        ? `Started ${formatMinsTo12H(actualStartMins)}`
-                        : `Plan ${formatMinsTo12H(activeRow.plannedStartMins)}`}
-                    </span>
+                    <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
                   </div>
-                  <div className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight break-words mt-0.5">
+                  <div className="text-xl font-black text-slate-900 dark:text-white leading-tight break-words mt-0.5">
                     {fromLabel}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <span>Plan {formatMinsTo12H(activeRow.plannedStartMins)}</span>
+                    {actualStartMins !== null && (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                        • Act {formatMinsTo12H(actualStartMins)}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* PC / TABLET HORIZONTAL SINGLE-CARD VIEW */}
-            <div className="hidden md:flex md:flex-col md:justify-between gap-6">
-              {/* Top Row: FROM (Left) + Statistics (Center) + TO (Right) */}
-              <div className="grid grid-cols-12 items-start gap-4">
+            {/* PC / TABLET HORIZONTAL EV COCKPIT HUD (md+) */}
+            <div className="hidden md:flex md:flex-col md:justify-between gap-7 relative z-10">
+              {/* Top Telemetry Header Row: FROM (Left) + HUD Ring/Stats (Center) + TO (Right) */}
+              <div className="grid grid-cols-12 items-center gap-4">
                 {/* FROM */}
                 <div className="col-span-4 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0" />
-                    <span className="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/25 mb-2">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.9)]" />
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-300">
                       Current From
                     </span>
                   </div>
-                  <div className="text-2xl lg:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight break-words">
+                  <div className="text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-white leading-tight break-words">
                     {fromLabel}
                   </div>
                   <div className="text-xs sm:text-sm font-mono text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-3">
-                    <span>Plan: {formatMinsTo12H(activeRow.plannedStartMins)}</span>
+                    <span>Plan {formatMinsTo12H(activeRow.plannedStartMins)}</span>
                     {actualStartMins !== null && (
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                        Act: {formatMinsTo12H(actualStartMins)}
+                        • Act {formatMinsTo12H(actualStartMins)}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* CENTER STATISTICS */}
-                <div className="col-span-4 flex flex-col items-center text-center gap-2 pt-1">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-full">
+                {/* CENTER HUD CORE */}
+                <div className="col-span-4 flex flex-col items-center text-center gap-2.5">
+                  <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3.5 py-1 rounded-full">
                     {isDriveLeg ? (
                       <CarIcon className="w-3.5 h-3.5 text-teal-500" />
                     ) : (
@@ -549,189 +584,242 @@ export default function DriveModeView({
                     <span>{legKindLabel}</span>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-mono">
-                    <span className="font-bold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-2.5 py-1 rounded-xl">
-                      {coveredKm.toFixed(1)} km covered
-                    </span>
-                    <span className="font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 border border-teal-200 dark:border-teal-500/30 px-3 py-1 rounded-xl inline-flex items-center gap-1.5">
-                      <span>
-                        {progressPct}% • {remainingKm.toFixed(1)} km left
-                        {totalLegKm > 0 ? ` / ${totalLegKm.toFixed(1)} km` : ''}
-                      </span>
-                      {nextWaypointInfo.canRefreshRoad && (
-                        <button
-                          type="button"
-                          onClick={onRefreshRoadDistance}
-                          title="Refresh live road distance"
-                          className={`text-emerald-600 dark:text-emerald-400 font-bold ${
-                            nextWaypointInfo.roadLoading ? 'animate-spin' : ''
-                          }`}
-                        >
-                          ↻
-                        </button>
-                      )}
-                    </span>
+                  {/* Digital Distance & Completion Core */}
+                  <div className="inline-flex items-center gap-3 bg-slate-50/90 dark:bg-slate-950/75 border border-slate-200 dark:border-teal-500/30 rounded-2xl px-4 py-2 shadow-inner">
+                    <div className="text-left">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
+                        Covered
+                      </div>
+                      <div className="text-xs sm:text-sm font-mono font-bold text-slate-700 dark:text-slate-200">
+                        {coveredKm.toFixed(1)} km
+                      </div>
+                    </div>
+
+                    <div className="h-7 w-px bg-slate-200 dark:bg-slate-800" />
+
+                    <div className="text-center px-1">
+                      <div className="text-lg sm:text-xl font-black font-mono text-teal-600 dark:text-teal-300 leading-none">
+                        {progressPct}%
+                      </div>
+                    </div>
+
+                    <div className="h-7 w-px bg-slate-200 dark:bg-slate-800" />
+
+                    <div className="text-right">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
+                        Remaining
+                      </div>
+                      <div className="text-xs sm:text-sm font-mono font-bold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1">
+                        <span>{remainingKm.toFixed(1)} km</span>
+                        {nextWaypointInfo.canRefreshRoad && (
+                          <button
+                            type="button"
+                            onClick={onRefreshRoadDistance}
+                            title="Refresh live road distance"
+                            className={`text-emerald-600 dark:text-emerald-400 font-bold ${
+                              nextWaypointInfo.roadLoading ? 'animate-spin' : ''
+                            }`}
+                          >
+                            ↻
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
                 {/* TO / DESTINATION */}
                 <div className="col-span-4 min-w-0 text-right">
-                  <div className="flex items-center justify-end gap-2 mb-1">
-                    <span className="text-xs font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-                      Next To / Destination
+                  <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 mb-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-300">
+                      Next To / Target
                     </span>
-                    <FlagIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <FlagIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   </div>
-                  <div className="text-2xl lg:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight break-words">
+                  <div className="text-2xl lg:text-3xl font-black tracking-tight text-slate-900 dark:text-white leading-tight break-words">
                     {toLabel}
                   </div>
                   <div className="text-xs sm:text-sm font-mono text-slate-500 dark:text-slate-400 mt-1.5 flex items-center justify-end gap-3">
-                    <span>Plan: {formatMinsTo12H(activeRow.plannedReachMins)}</span>
+                    <span>Plan {formatMinsTo12H(activeRow.plannedReachMins)}</span>
                     {actualReachMins !== null ? (
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                        ✓ {formatMinsTo12H(actualReachMins)}
+                        • ✓ {formatMinsTo12H(actualReachMins)}
                       </span>
                     ) : (
                       <span className="text-teal-700 dark:text-teal-300 font-bold">
-                        {nextWaypointInfo.roadDistText !== '-- km'
-                          ? nextWaypointInfo.roadDistText
-                          : `${remainingKm.toFixed(1)} km`}
+                        • ETA {etaDisplay}
                       </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Full-Width Left -> Right Progress Track */}
-              <div className="px-2 pt-3 pb-1">
-                <div className="relative w-full h-4 rounded-full bg-slate-200 dark:bg-slate-800">
+              {/* Full-Width Futuristic Neon Energy Track */}
+              <div className="px-3 pt-4 pb-1">
+                <div className="relative w-full h-4 rounded-full bg-slate-200/90 dark:bg-slate-950/90 border border-slate-300/60 dark:border-white/10 shadow-inner">
+                  {/* Subtle Highway Tick Marks */}
+                  {hudMilestones.map((m) => (
+                    <span
+                      key={m}
+                      className="absolute top-1 bottom-1 w-px bg-slate-400/40 dark:bg-white/15"
+                      style={{ left: `${m}%` }}
+                    />
+                  ))}
+
+                  {/* Animated Flowing Progress Beam */}
                   <div
-                    className="absolute top-0 bottom-0 left-0 rounded-full bg-gradient-to-r from-indigo-500 via-teal-500 to-emerald-400 transition-all duration-700 ease-out"
+                    className="absolute top-0 bottom-0 left-0 rounded-full bg-gradient-to-r from-indigo-500 via-teal-400 to-emerald-400 hud-beam-x transition-all duration-700 ease-out shadow-[0_0_20px_rgba(20,184,166,0.7)]"
                     style={{ width: `${progressPct}%` }}
                   />
 
-                  {/* Start Pin */}
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-indigo-500 ring-4 ring-indigo-500/20" />
+                  {/* Start Beacon */}
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-indigo-500 ring-4 ring-indigo-500/20 shadow-[0_0_12px_rgba(99,102,241,0.85)]" />
 
-                  {/* Destination Pin */}
+                  {/* Target Beacon */}
                   <span
                     className={`absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full ${
                       isAllDone || activeRow.actualReach
-                        ? 'bg-emerald-500 ring-4 ring-emerald-500/30'
-                        : 'bg-emerald-500/80 ring-4 ring-emerald-500/15'
+                        ? 'bg-emerald-400 ring-4 ring-emerald-400/35 shadow-[0_0_16px_rgba(16,185,129,0.95)]'
+                        : 'bg-emerald-500/90 ring-4 ring-emerald-500/20 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
                     }`}
                   />
 
-                  {/* Moving Car sliding LEFT (0%) -> RIGHT (100%) */}
+                  {/* Holographic Car Pod */}
                   <div
                     className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-700 ease-out z-10"
-                    style={{ left: `${Math.max(3, Math.min(97, progressPct))}%` }}
+                    style={{ left: `${Math.max(4, Math.min(96, progressPct))}%` }}
                   >
                     <div
-                      className={`w-14 h-14 rounded-2xl shadow-xl border-2 flex items-center justify-center ${
+                      className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center transition-all ${
                         isAllDone || activeRow.actualReach
-                          ? 'bg-emerald-600 border-emerald-200 text-white'
-                          : 'bg-teal-600 border-white dark:border-slate-900 text-white'
-                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-500/35' : ''}`}
+                          ? 'bg-gradient-to-br from-emerald-400 to-teal-600 border-white text-white shadow-[0_0_26px_rgba(16,185,129,0.85)]'
+                          : 'bg-gradient-to-br from-teal-400 to-cyan-600 border-white dark:border-slate-950 text-white shadow-[0_0_26px_rgba(20,184,166,0.8)]'
+                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-400/30' : ''}`}
                     >
                       <CarIcon className="w-7 h-7" />
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-4">
-                  <span>Start</span>
-                  <span className="font-mono normal-case text-slate-500 dark:text-slate-400">
-                    Speed: <strong className="text-teal-600 dark:text-teal-400">{speedDisplay} km/h</strong> • ETA:{' '}
-                    <strong className="text-slate-800 dark:text-slate-200">{etaDisplay}</strong>
+                {/* Clean Non-Overlapping Footer Strip Below Track */}
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400 mt-6">
+                  <span>Origin Beacon</span>
+                  <span className="font-mono normal-case tracking-normal text-xs text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-1 rounded-full">
+                    Velocity{' '}
+                    <strong className="text-teal-600 dark:text-teal-300">
+                      {speedDisplay} km/h
+                    </strong>{' '}
+                    • Predicted Arrival{' '}
+                    <strong className="text-slate-900 dark:text-white">{etaDisplay}</strong>
                   </span>
-                  <span className="text-emerald-600 dark:text-emerald-400">Destination →</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">Target Beacon →</span>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* ALL TRIP STATS GRID */}
+          {/* FUTURISTIC TELEMETRY INSTRUMENT GRID */}
           <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-teal-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Current Speed
-              </span>
-              <div className="text-2xl sm:text-3xl font-extrabold text-teal-600 dark:text-teal-400 tabular-nums mt-0.5">
+            {/* Speed Instrument with Micro Bar */}
+            <div className="relative overflow-hidden rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-teal-500/25 p-3.5 shadow-sm">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  Speed
+                </span>
+                <span className="text-[9px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/25">
+                  {speedTag}
+                </span>
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-teal-600 dark:text-teal-300 tabular-nums mt-1">
                 {speedDisplay}{' '}
                 <span className="text-xs font-semibold text-slate-400">km/h</span>
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{speedSub}</div>
+              <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-slate-800 mt-2 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-teal-400 to-cyan-400 transition-all duration-500"
+                  style={{ width: `${speedPct}%` }}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
+                {speedSub}
+              </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-sky-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-sky-500/20 p-3.5 shadow-sm flex flex-col justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 Distance Left
               </span>
-              <div className="text-2xl sm:text-3xl font-extrabold text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
+              <div className="text-2xl sm:text-3xl font-black text-sky-600 dark:text-sky-400 tabular-nums mt-1">
                 {remainingKm.toFixed(1)}{' '}
                 <span className="text-xs font-semibold text-slate-400">km</span>
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
                 Air: {nextWaypointInfo.airDistText}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-emerald-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Live Arrival ETA
-              </span>
-              <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            <div className="rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-emerald-500/25 p-3.5 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  Live Arrival ETA
+                </span>
+                {actualStartMins !== null && actualReachMins === null && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 gps-pulse" />
+                )}
+              </div>
+              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tabular-nums mt-1">
                 {etaDisplay}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{etaSub}</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
+                {etaSub}
+              </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-indigo-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-indigo-500/20 p-3.5 shadow-sm flex flex-col justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 Actual Elapsed
               </span>
-              <div className="text-2xl sm:text-3xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+              <div className="text-2xl sm:text-3xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-1">
                 {elapsedDisplay}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
                 {stampedStarts.length > 0
                   ? `Started ${formatMinsTo12H(stampedStarts[0])}`
                   : 'Not departed yet'}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-amber-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-amber-500/20 p-3.5 shadow-sm flex flex-col justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 Schedule Variance
               </span>
-              <div className={`text-2xl sm:text-3xl font-extrabold tabular-nums mt-0.5 ${varianceTone}`}>
+              <div className={`text-2xl sm:text-3xl font-black tabular-nums mt-1 ${varianceTone}`}>
                 {varianceDisplay}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
                 Plan end: {formatMinsTo12H(schedule.endMins)}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 border-t-2 border-t-violet-500 p-3.5 shadow-xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-violet-500/20 p-3.5 shadow-sm flex flex-col justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
                 Day Progress
               </span>
-              <div className="text-2xl sm:text-3xl font-extrabold text-violet-600 dark:text-violet-400 tabular-nums mt-0.5">
+              <div className="text-2xl sm:text-3xl font-black text-violet-600 dark:text-violet-400 tabular-nums mt-1">
                 {schedule.totalDist}{' '}
                 <span className="text-xs font-semibold text-slate-400">km</span>
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
                 {stampedReaches.length}/{rows.length} legs done
               </div>
             </div>
           </section>
 
-          {/* UPCOMING STOPS PREVIEW (Compact) */}
+          {/* UPCOMING STOPS QUEUE */}
           {upcomingRows.length > 0 && (
-            <section className="rounded-2xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 px-4 py-3">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                Up Next After This Stop
+            <section className="rounded-2xl bg-white/85 dark:bg-slate-900/75 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 px-4 py-3">
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 mb-2">
+                Up Next After This Waypoint
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {upcomingRows.map((row, offset) => {
@@ -742,12 +830,12 @@ export default function DriveModeView({
                   return (
                     <div
                       key={row.id}
-                      className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      className="rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                     >
                       <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                         {activeIdx + offset + 2}. {title}
                       </span>
-                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="font-mono text-[11px] text-teal-700 dark:text-teal-300 shrink-0">
                         {formatMinsTo12H(row.plannedStartMins)}
                       </span>
                     </div>
@@ -757,13 +845,13 @@ export default function DriveModeView({
             </section>
           )}
 
-          {/* LARGE TOUCH-FRIENDLY DRIVER CONTROLS FOOTER */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-3 sm:p-4 shadow-sm flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+          {/* TOUCH DRIVER CONTROLS FOOTER */}
+          <section className="bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-3xl p-3 sm:p-4 shadow-sm flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             {!activeRow.actualStart && (
               <button
                 type="button"
                 onClick={() => onStampNow(activeRow.id, 'actualStart')}
-                className="bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-3 rounded-2xl shadow-xs transition flex items-center gap-2"
+                className="bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl shadow-sm transition flex items-center gap-2"
               >
                 <MapPinIcon className="w-4 h-4 text-emerald-400" />
                 <span>Depart Now</span>
@@ -773,7 +861,7 @@ export default function DriveModeView({
               <button
                 type="button"
                 onClick={() => onStampNow(activeRow.id, 'actualReach')}
-                className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4 py-3 rounded-2xl shadow-xs transition flex items-center gap-2"
+                className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl shadow-sm transition flex items-center gap-2"
               >
                 <FlagIcon className="w-4 h-4" />
                 <span>Arrived Now</span>
@@ -782,7 +870,7 @@ export default function DriveModeView({
             <button
               type="button"
               onClick={() => onOpenLegInGoogleMaps(activeRow.id)}
-              className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-300 dark:border-blue-500/30 active:scale-95 text-xs sm:text-sm font-bold px-4 py-3 rounded-2xl transition flex items-center gap-2"
+              className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-300 dark:border-blue-500/30 active:scale-95 text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl transition flex items-center gap-2"
             >
               <RouteIcon className="w-4 h-4" />
               <span>Navigate GMaps</span>
