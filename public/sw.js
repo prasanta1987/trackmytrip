@@ -1,5 +1,5 @@
 // RoutePulse GPS PWA Service Worker (bump CACHE_NAME to auto-update clients)
-const CACHE_NAME = 'routepulse-pwa-v1.2.0';
+const CACHE_NAME = 'routepulse-pwa-v1.2.1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
