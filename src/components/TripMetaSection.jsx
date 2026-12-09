@@ -5,7 +5,7 @@ import {
   parseTimeToMins,
 } from '../utils/timeSchedule'
 import AddEventButtons from './AddEventButtons'
-import { PlusIcon, RouteIcon, SwapIcon } from './Icons'
+import { CarIcon, PlusIcon, RouteIcon, SwapIcon } from './Icons'
 
 export default function TripMetaSection({
   trip,
@@ -401,6 +401,22 @@ export default function TripMetaSection({
               />
             </svg>
             <span>Spreadsheet View</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetViewMode('drive')}
+            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
+              viewMode === 'drive'
+                ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-600 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <CarIcon
+              className={`w-4 h-4 ${
+                viewMode === 'drive' ? 'text-white' : 'text-teal-600 dark:text-teal-400'
+              }`}
+            />
+            <span>Drive Mode</span>
           </button>
         </div>
 

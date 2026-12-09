@@ -8,6 +8,7 @@ import {
   GpsPermissionModal,
   TripLibraryModal,
 } from './components/AppModals'
+import DriveModeView from './components/DriveModeView'
 import GpsModal from './components/GpsModal'
 import GpsTelemetryBar from './components/GpsTelemetryBar'
 import HeaderBar from './components/HeaderBar'
@@ -59,6 +60,55 @@ import {
 
 function getUserTripsKey(uid) {
   return `routepulse_trips_v4_${uid}`
+}
+
+function toUrlTripSlug(tripId) {
+  if (!tripId) return ''
+  const str = String(tripId)
+  return str.startsWith('trip-') ? str.slice(5) : str
+}
+
+function findTripByRouteSlug(trips, slug) {
+  if (!slug || !Array.isArray(trips)) return null
+  return (
+    trips.find(
+      (t) => t.id === slug || t.id === `trip-${slug}` || toUrlTripSlug(t.id) === slug
+    ) || null
+  )
+}
+
+function parseRouteFromPath(
+  pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+) {
+  const match = pathname.match(/^\/(?:trip\/)?([^/.]+?)(?:\/(drive|sheet))?\/?$/)
+  if (!match || match[1].startsWith('__') || match[1] === 'assets') {
+    return { pageView: 'home', tripSlug: null, mode: null }
+  }
+  return {
+    pageView: 'editor',
+    tripSlug: decodeURIComponent(match[1]),
+    mode: match[2] || 'cards',
+  }
+}
+
+function buildRoutePath(nextPageView, tripId, viewMode = 'cards') {
+  if (nextPageView !== 'editor' || !tripId) return '/'
+  const slug = encodeURIComponent(toUrlTripSlug(tripId))
+  if (viewMode === 'drive') return `/${slug}/drive`
+  if (viewMode === 'sheet') return `/${slug}/sheet`
+  return `/${slug}`
+}
+
+function syncBrowserUrl(nextPageView, tripId, viewMode = 'cards', { replace = false } = {}) {
+  if (typeof window === 'undefined' || !window.history) return
+  const targetPath = buildRoutePath(nextPageView, tripId, viewMode)
+  if (window.location.pathname === targetPath) return
+  const state = { pageView: nextPageView, tripSlug: toUrlTripSlug(tripId) || null, viewMode }
+  if (replace) {
+    window.history.replaceState(state, '', targetPath)
+  } else {
+    window.history.pushState(state, '', targetPath)
+  }
 }
 
 function getUserSyncKey(uid) {
@@ -139,7 +189,7 @@ export default function App() {
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false)
   const [authUser, setAuthUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [pageView, setPageView] = useState('home')
+  const [pageView, setPageView] = useState(() => parseRouteFromPath().pageView)
   const [syncStatus, setSyncStatus] = useState('idle')
   const [theme, setTheme] = useState(() => {
     try {
@@ -193,6 +243,8 @@ export default function App() {
   const simProgressRef = useRef(0)
   const lastGpsFixRef = useRef(null)
   const autoPromptedGpsRef = useRef(false)
+  const enteredDriveByPushRef = useRef(false)
+  const driveAutoGpsRef = useRef(false)
   const roadFetchRef = useRef({ wpKey: null, time: 0, lat: null, lng: null, seq: 0 })
   const loadedUidRef = useRef(null)
 
@@ -339,13 +391,25 @@ export default function App() {
 
         setSyncConflicts(detectedConflicts)
 
+        const currentRoute = parseRouteFromPath()
+        const matchedRouteTrip = findTripByRouteSlug(nextTrips, currentRoute.tripSlug)
+
         setAppState((prev) => ({
           ...prev,
           trips: nextTrips,
-          activeTripId: nextTrips.some((t) => t.id === prev.activeTripId)
-            ? prev.activeTripId
-            : nextTrips[0]?.id || null,
+          activeTripId: matchedRouteTrip
+            ? matchedRouteTrip.id
+            : nextTrips.some((t) => t.id === prev.activeTripId)
+              ? prev.activeTripId
+              : nextTrips[0]?.id || null,
+          viewMode:
+            matchedRouteTrip && currentRoute.mode ? currentRoute.mode : prev.viewMode,
         }))
+
+        if (currentRoute.pageView === 'editor' && currentRoute.tripSlug && !matchedRouteTrip) {
+          setPageView('home')
+          syncBrowserUrl('home', null, 'cards', { replace: true })
+        }
 
         if (detectedConflicts.length > 0) {
           showToast(
@@ -381,15 +445,30 @@ export default function App() {
       setAuthLoading(false)
       if (user && loadedUidRef.current !== user.uid) {
         loadedUidRef.current = user.uid
+        const route = parseRouteFromPath()
         const userState = loadUserAppState(user.uid)
+        const matchedRouteTrip =
+          route.pageView === 'editor'
+            ? findTripByRouteSlug(userState.trips, route.tripSlug)
+            : null
+        const resolvedState = matchedRouteTrip
+          ? {
+              ...userState,
+              activeTripId: matchedRouteTrip.id,
+              viewMode: route.mode || 'cards',
+            }
+          : {
+              ...userState,
+              viewMode: userState.viewMode === 'drive' ? 'cards' : userState.viewMode,
+            }
         const userSync = loadUserSyncMeta(user.uid)
-        appStateRef.current = userState
+        appStateRef.current = resolvedState
         syncMetaRef.current = userSync
-        setAppState(userState)
+        setAppState(resolvedState)
         setSyncMeta(userSync)
         setSyncConflicts([])
         setIsSyncModalOpen(false)
-        setPageView('home')
+        setPageView(matchedRouteTrip ? 'editor' : 'home')
         void pullCloudTrips(user.uid, { silent: true })
       } else if (!user) {
         loadedUidRef.current = null
@@ -402,6 +481,7 @@ export default function App() {
         setSyncConflicts([])
         setIsSyncModalOpen(false)
         setPageView('home')
+        syncBrowserUrl('home', null, 'cards', { replace: true })
       }
     })
     return () => unsub()
@@ -418,6 +498,10 @@ export default function App() {
         ? activeTrip.days.find((d) => d.id === activeTrip.activeDayId) || activeTrip.days[0]
         : null,
     [activeTrip]
+  )
+
+  const isDriveMode = Boolean(
+    authUser && pageView === 'editor' && activeTrip && activeDay && appState.viewMode === 'drive'
   )
 
   const schedule = useMemo(
@@ -733,7 +817,7 @@ export default function App() {
 
   // Proactively ask for GPS permission once when a trip view opens so speed & geofencing are ready.
   useEffect(() => {
-    if (!authUser || pageView !== 'trip' || !activeTrip) return undefined
+    if (!authUser || pageView !== 'editor' || !activeTrip) return undefined
     if (gpsPermission !== 'prompt' || autoPromptedGpsRef.current) return undefined
     if (typeof window === 'undefined' || !navigator?.geolocation || !window.isSecureContext) {
       return undefined
@@ -823,6 +907,7 @@ export default function App() {
   }, [processGpsPosition, showToast, stopSimulatedDrive])
 
   function handleToggleLiveGps() {
+    driveAutoGpsRef.current = false
     if (gpsState.isTracking) {
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current)
@@ -835,6 +920,40 @@ export default function App() {
 
     startLiveGpsTracking()
   }
+
+  // Auto-activate Live GPS upon entering Drive Mode (and stop if Drive Mode started it on exit)
+  useEffect(() => {
+    if (isDriveMode) {
+      if (
+        !gpsStateRef.current.isTracking &&
+        !gpsStateRef.current.isSimulating &&
+        gpsPermission !== 'denied' &&
+        gpsPermission !== 'insecure' &&
+        gpsPermission !== 'unsupported'
+      ) {
+        driveAutoGpsRef.current = true
+        const timer = setTimeout(() => {
+          startLiveGpsTracking()
+        }, 0)
+        return () => clearTimeout(timer)
+      }
+      return undefined
+    }
+
+    if (driveAutoGpsRef.current) {
+      driveAutoGpsRef.current = false
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+      }
+      watchIdRef.current = null
+      const timer = setTimeout(() => {
+        setGpsState((prev) => (prev.isTracking ? { ...prev, isTracking: false } : prev))
+      }, 0)
+      return () => clearTimeout(timer)
+    }
+
+    return undefined
+  }, [isDriveMode, gpsPermission, startLiveGpsTracking])
 
   function handleToggleSimulatedDrive() {
     if (gpsState.isSimulating) {
@@ -916,19 +1035,84 @@ export default function App() {
 
   function handleSwitchTrip(tripId) {
     stopSimulatedDrive()
-    setAppState((prev) => ({ ...prev, activeTripId: tripId }))
+    enteredDriveByPushRef.current = false
+    const nextMode = appStateRef.current.viewMode === 'drive' ? 'cards' : appStateRef.current.viewMode
+    setAppState((prev) => ({ ...prev, activeTripId: tripId, viewMode: nextMode }))
+    if (pageView === 'editor') {
+      syncBrowserUrl('editor', tripId, nextMode, { replace: false })
+    }
   }
 
   function handleOpenTrip(tripId) {
     stopSimulatedDrive()
-    setAppState((prev) => ({ ...prev, activeTripId: tripId }))
+    enteredDriveByPushRef.current = false
+    const nextMode = appStateRef.current.viewMode === 'sheet' ? 'sheet' : 'cards'
+    setAppState((prev) => ({ ...prev, activeTripId: tripId, viewMode: nextMode }))
     setPageView('editor')
+    syncBrowserUrl('editor', tripId, nextMode, { replace: false })
   }
 
   function handleGoHome() {
     stopSimulatedDrive()
+    enteredDriveByPushRef.current = false
     setPageView('home')
+    setAppState((prev) => (prev.viewMode === 'drive' ? { ...prev, viewMode: 'cards' } : prev))
+    syncBrowserUrl('home', null, 'cards', { replace: false })
   }
+
+  function handleSetViewMode(mode) {
+    const targetTripId = activeTrip?.id || appStateRef.current.activeTripId
+    setAppState((prev) => ({ ...prev, viewMode: mode }))
+    if (!targetTripId) return
+    if (mode === 'drive') {
+      enteredDriveByPushRef.current = true
+      syncBrowserUrl('editor', targetTripId, 'drive', { replace: false })
+    } else {
+      enteredDriveByPushRef.current = false
+      syncBrowserUrl('editor', targetTripId, mode, { replace: true })
+    }
+  }
+
+  function handleExitDriveMode() {
+    if (enteredDriveByPushRef.current && typeof window !== 'undefined' && window.history) {
+      enteredDriveByPushRef.current = false
+      window.history.back()
+      return
+    }
+    const targetTripId = activeTrip?.id || appStateRef.current.activeTripId
+    setAppState((prev) => ({ ...prev, viewMode: 'cards' }))
+    syncBrowserUrl('editor', targetTripId, 'cards', { replace: true })
+  }
+
+  useEffect(() => {
+    function handlePopState() {
+      const route = parseRouteFromPath()
+      enteredDriveByPushRef.current = false
+      stopSimulatedDrive()
+
+      if (route.pageView === 'home' || !route.tripSlug) {
+        setPageView('home')
+        setAppState((prev) => (prev.viewMode === 'drive' ? { ...prev, viewMode: 'cards' } : prev))
+        return
+      }
+
+      const matched = findTripByRouteSlug(appStateRef.current.trips, route.tripSlug)
+      if (matched) {
+        setAppState((prev) => ({
+          ...prev,
+          activeTripId: matched.id,
+          viewMode: route.mode || 'cards',
+        }))
+        setPageView('editor')
+      } else {
+        syncBrowserUrl('home', null, 'cards', { replace: true })
+        setPageView('home')
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [stopSimulatedDrive])
 
   function handleSwitchDay(dayId) {
     stopSimulatedDrive()
@@ -957,13 +1141,16 @@ export default function App() {
         },
       ],
     }
+    const nextMode = appStateRef.current.viewMode === 'sheet' ? 'sheet' : 'cards'
     setAppState((prev) => ({
       ...prev,
       trips: [newTrip, ...prev.trips],
       activeTripId: newTrip.id,
+      viewMode: nextMode,
     }))
     markTripDirty(newTrip.id)
     setPageView('editor')
+    syncBrowserUrl('editor', newTrip.id, nextMode, { replace: false })
     showToast('Started a blank road trip! Enter From & To to begin.', 'success')
   }
 
@@ -1051,7 +1238,7 @@ export default function App() {
       confirmLabel: 'Delete Trip',
       tone: 'danger',
       onConfirm: () => {
-        const remainingCount = appStateRef.current.trips.filter((t) => t.id !== deletedId).length
+        const nextTrips = appStateRef.current.trips.filter((t) => t.id !== deletedId)
         setAppState((prev) => {
           const remaining = prev.trips.filter((t) => t.id !== deletedId)
           return {
@@ -1060,8 +1247,11 @@ export default function App() {
             activeTripId: remaining[0]?.id || null,
           }
         })
-        if (remainingCount === 0) {
+        if (nextTrips.length === 0) {
           setPageView('home')
+          syncBrowserUrl('home', null, 'cards', { replace: true })
+        } else if (pageView === 'editor') {
+          syncBrowserUrl('editor', nextTrips[0].id, appStateRef.current.viewMode, { replace: true })
         }
         markTripDeleted(deletedId)
         setIsExportOpen(false)
@@ -1690,8 +1880,9 @@ export default function App() {
             activeTripId: hadOpenTripInCloud ? prev.activeTripId : nextTrips[0]?.id || null,
           }))
 
-          if (pageView === 'trip' && !hadOpenTripInCloud) {
+          if (pageView === 'editor' && !hadOpenTripInCloud) {
             setPageView('home')
+            syncBrowserUrl('home', null, 'cards', { replace: true })
           }
 
           showToast(
@@ -1734,7 +1925,8 @@ export default function App() {
     <>
       <ToastContainer toasts={toasts} />
 
-      <HeaderBar
+      {!isDriveMode && (
+        <HeaderBar
         trips={appState.trips}
         activeTripId={appState.activeTripId}
         hasGmapsKey={Boolean(gmapsApiKey)}
@@ -1765,6 +1957,7 @@ export default function App() {
         onCreateNewTrip={handleCreateNewTrip}
         onOpenExportModal={() => setIsExportOpen(true)}
       />
+      )}
 
       {!authUser ? (
         <SignedOutLanding onSignIn={handleSignIn} authLoading={authLoading} />
@@ -1786,6 +1979,47 @@ export default function App() {
           onCloudPull={handleCloudPull}
           onDiscardLocal={handleDiscardLocalChanges}
           onOpenImportModal={() => setIsExportOpen(true)}
+        />
+      ) : isDriveMode ? (
+        <DriveModeView
+          trip={activeTrip}
+          day={activeDay}
+          schedule={schedule}
+          gpsState={gpsState}
+          gpsPermission={gpsPermission}
+          liveRoadState={liveRoadState}
+          nextWaypointInfo={nextWaypointInfo}
+          autoGeofence={appState.autoGeofence}
+          geofenceRadiusMeters={appState.geofenceRadiusMeters}
+          nowMins={nowMins}
+          theme={theme}
+          unsavedCount={unsavedCount}
+          syncStatus={syncStatus}
+          onExitDriveMode={handleExitDriveMode}
+          onSwitchDay={handleSwitchDay}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onCloudSave={handleCloudSave}
+          onRequestGpsPermission={startLiveGpsTracking}
+          onOpenGpsHelp={() => setIsGpsHelpOpen(true)}
+          onToggleAutoGeofence={(checked) => {
+            setAppState((prev) => ({ ...prev, autoGeofence: checked }))
+            if (checked && !gpsState.isTracking && !gpsState.isSimulating) {
+              startLiveGpsTracking()
+            }
+          }}
+          onChangeGeofenceRadius={(val) =>
+            setAppState((prev) => ({
+              ...prev,
+              geofenceRadiusMeters: parseInt(val, 10) || 250,
+            }))
+          }
+          onRefreshRoadDistance={() =>
+            refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
+              force: true,
+            })
+          }
+          onStampNow={stampNow}
+          onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
         />
       ) : (
         <>
@@ -1833,7 +2067,7 @@ export default function App() {
               onDeleteActiveDay={handleDeleteActiveDay}
               onUpdateTripMeta={handleUpdateTripMeta}
               onUpdateDayMeta={handleUpdateDayMeta}
-              onSetViewMode={(mode) => setAppState((prev) => ({ ...prev, viewMode: mode }))}
+              onSetViewMode={handleSetViewMode}
               onOpenFullDayInGoogleMaps={handleOpenFullDayInGoogleMaps}
               onAddRow={handleAddRow}
               onDuplicateAndReverseTrip={() => handleDuplicateAndReverseTrip(activeTrip)}
