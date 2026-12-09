@@ -47,6 +47,7 @@ export default function TripsLandingPage({
   onCloudSave,
   onOpenConflicts,
   onCloudPull,
+  onDiscardLocal,
   onOpenImportModal,
 }) {
   const dirtySet = new Set(dirtyTripIds)
@@ -119,6 +120,18 @@ export default function TripsLandingPage({
                 <span>{isSaving ? 'Saving...' : `↑ Save (${unsavedCount})`}</span>
               </button>
             ) : null}
+
+            {(unsavedCount > 0 || conflictTripIds.length > 0) && (
+              <button
+                type="button"
+                onClick={onDiscardLocal}
+                disabled={isSaving || isLoading}
+                title="Discard all local edits made since last online sync and restore Firebase data"
+                className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-700/60 active:scale-95 text-xs sm:text-sm font-bold px-3.5 py-2.5 rounded-xl transition flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <span>↺ Discard Changes</span>
+              </button>
+            )}
 
             <button
               type="button"

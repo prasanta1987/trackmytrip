@@ -166,7 +166,13 @@ export default function App() {
     wpKey: null,
     distText: '-- km',
     etaText: '',
+    distanceMeters: null,
+    etaMins: null,
     loading: false,
+  })
+  const [nowMins, setNowMins] = useState(() => {
+    const d = new Date()
+    return d.getHours() * 60 + d.getMinutes()
   })
 
   const [gpsModalState, setGpsModalState] = useState({
@@ -551,6 +557,8 @@ export default function App() {
         wpKey,
         distText: res.estimated ? `~${rawDist}` : rawDist,
         etaText: formatDurationHMM(res.etaMins),
+        distanceMeters: res.distanceMeters,
+        etaMins: res.etaMins,
         loading: false,
       })
     },
@@ -613,6 +621,14 @@ export default function App() {
       activeDay?.rows?.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null,
     [activeDay]
   )
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const d = new Date()
+      setNowMins(d.getHours() * 60 + d.getMinutes())
+    }, 15000)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
     if (gpsState.lastLat === null || gpsState.lastLng === null || !nextPendingWp) return
@@ -1069,42 +1085,51 @@ export default function App() {
     })
   }
 
-  function handleAddRow(type) {
+  function handleAddRow(type, insertIndex = null) {
     updateActiveDay((day) => {
-      const lastDrive = [...day.rows].reverse().find((r) => r.type === 'drive')
-      const lastRow = day.rows[day.rows.length - 1]
-      if (type === 'drive') {
-        const newRow = createBlankRow('drv')
-        if (lastDrive) {
-          newRow.from = lastDrive.to || ''
-          newRow.fromLat = lastDrive.lat ?? null
-          newRow.fromLng = lastDrive.lng ?? null
-        }
-        return { ...day, rows: [...day.rows, newRow] }
-      }
+      const insertAt =
+        insertIndex !== null && insertIndex >= 0 && insertIndex <= day.rows.length
+          ? insertIndex
+          : day.rows.length
+      const precedingRows = day.rows.slice(0, insertAt)
+      const prevDrive = [...precedingRows].reverse().find((r) => r.type === 'drive')
+      const prevRow = precedingRows[precedingRows.length - 1]
 
-      const refLat =
-        lastRow && lastRow.lat != null ? lastRow.lat : lastDrive ? lastDrive.lat : null
-      const refLng =
-        lastRow && lastRow.lng != null ? lastRow.lng : lastDrive ? lastDrive.lng : null
-      const destName =
-        lastDrive && lastDrive.to ? `Sightseeing - ${lastDrive.to}` : 'Break / Sightseeing'
+      let newRow
+      if (type === 'drive') {
+        newRow = createBlankRow('drv')
+        if (prevDrive) {
+          newRow.from = prevDrive.to || ''
+          newRow.fromLat = prevDrive.lat ?? null
+          newRow.fromLng = prevDrive.lng ?? null
+        }
+      } else {
+        const refLat =
+          prevRow && prevRow.lat != null ? prevRow.lat : prevDrive ? prevDrive.lat : null
+        const refLng =
+          prevRow && prevRow.lng != null ? prevRow.lng : prevDrive ? prevDrive.lng : null
+        const destName =
+          prevDrive && prevDrive.to ? `Sightseeing - ${prevDrive.to}` : 'Break / Sightseeing'
+
+        newRow = {
+          id: `stp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          type: 'stop',
+          label: destName,
+          plannedDurationMins: 30,
+          customPlannedStart: '',
+          actualStart: '',
+          actualReach: '',
+          lat: refLat,
+          lng: refLng,
+        }
+      }
 
       return {
         ...day,
         rows: [
-          ...day.rows,
-          {
-            id: `stp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            type: 'stop',
-            label: destName,
-            plannedDurationMins: 30,
-            customPlannedStart: '',
-            actualStart: '',
-            actualReach: '',
-            lat: refLat,
-            lng: refLng,
-          },
+          ...day.rows.slice(0, insertAt),
+          newRow,
+          ...day.rows.slice(insertAt),
         ],
       }
     })
@@ -1622,6 +1647,71 @@ export default function App() {
     await pullCloudTrips(authUser.uid, { silent: false })
   }
 
+  function handleDiscardLocalChanges() {
+    if (!authUser) return
+    const pendingTotal =
+      syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length + syncConflicts.length
+    if (pendingTotal === 0) {
+      showToast('No local unsaved changes to discard.', 'info')
+      return
+    }
+
+    setConfirmDialog({
+      title: 'Discard All Unsaved Changes?',
+      description: `This will discard all unsaved local edits, new drafts, and deletions (${unsavedCount} unsaved change(s)) and restore your exact last saved data from Firebase.`,
+      confirmLabel: 'Discard & Restore',
+      tone: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null)
+        setSyncStatus('loading')
+        try {
+          const cloudItems = await fetchCloudTrips(authUser.uid)
+          const nextTrips = cloudItems.map((item) => item.trip)
+          const nextSyncedVersions = {}
+          cloudItems.forEach(({ trip, syncRev }) => {
+            nextSyncedVersions[trip.id] = syncRev
+          })
+
+          const nextSyncMeta = {
+            dirtyTripIds: [],
+            deletedTripIds: [],
+            syncedVersions: nextSyncedVersions,
+          }
+
+          syncMetaRef.current = nextSyncMeta
+          setSyncMeta(nextSyncMeta)
+          setSyncConflicts([])
+          setIsSyncModalOpen(false)
+
+          const hadOpenTripInCloud = nextTrips.some((t) => t.id === appStateRef.current.activeTripId)
+          setAppState((prev) => ({
+            ...prev,
+            trips: nextTrips,
+            activeTripId: hadOpenTripInCloud ? prev.activeTripId : nextTrips[0]?.id || null,
+          }))
+
+          if (pageView === 'trip' && !hadOpenTripInCloud) {
+            setPageView('home')
+          }
+
+          showToast(
+            cloudItems.length > 0
+              ? `Discarded local changes and restored ${cloudItems.length} synced trip(s) from Firebase.`
+              : 'Discarded local changes. No trips saved in Firebase yet.',
+            'success'
+          )
+        } catch (err) {
+          showToast(
+            err?.message || 'Could not reach Firebase to restore synced data. Local edits kept.',
+            'error'
+          )
+        } finally {
+          setSyncStatus('idle')
+        }
+      },
+    })
+  }
+
   const unsavedCount = syncMeta.dirtyTripIds.length + syncMeta.deletedTripIds.length
   const conflictTripIds = useMemo(
     () => syncConflicts.map((c) => c.tripId),
@@ -1668,6 +1758,7 @@ export default function App() {
         onCloudSave={handleCloudSave}
         onOpenConflicts={() => setIsSyncModalOpen(true)}
         onCloudPull={handleCloudPull}
+        onDiscardLocal={handleDiscardLocalChanges}
         onSwitchTrip={handleSwitchTrip}
         onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
         onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
@@ -1693,6 +1784,7 @@ export default function App() {
           onCloudSave={handleCloudSave}
           onOpenConflicts={() => setIsSyncModalOpen(true)}
           onCloudPull={handleCloudPull}
+          onDiscardLocal={handleDiscardLocalChanges}
           onOpenImportModal={() => setIsExportOpen(true)}
         />
       ) : (
@@ -1731,6 +1823,10 @@ export default function App() {
               trip={activeTrip}
               day={activeDay}
               schedule={schedule}
+              gpsState={gpsState}
+              liveRoadState={liveRoadState}
+              nextPendingWp={nextPendingWp}
+              nowMins={nowMins}
               viewMode={appState.viewMode}
               onSwitchDay={handleSwitchDay}
               onAddNewDay={handleAddNewDay}
@@ -1762,6 +1858,7 @@ export default function App() {
                 onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
                 onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
                 onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
+                onInsertRow={handleAddRow}
               />
             )}
 

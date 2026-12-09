@@ -52,6 +52,33 @@ export default function AddEventButtons({ onAddRow, variant = 'compact' }) {
     )
   }
 
+  if (variant === 'divider') {
+    return (
+      <div className="flex items-center gap-2.5 py-0.5">
+        <div className="flex-1 h-px border-t border-dashed border-slate-200 dark:border-slate-700/80" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onAddRow('drive')}
+            className="px-2.5 py-1 text-[11px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:text-indigo-300 dark:border-indigo-500/35 font-semibold rounded-full shadow-2xs transition active:scale-95 flex items-center gap-1"
+          >
+            <CarIcon className="w-3 h-3" />
+            <span>+ Add Drive</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddRow('stop')}
+            className="px-2.5 py-1 text-[11px] bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-300 dark:border-amber-500/35 font-semibold rounded-full shadow-2xs transition active:scale-95 flex items-center gap-1"
+          >
+            <CoffeeIcon className="w-3 h-3" />
+            <span>+ Add Break / Stop</span>
+          </button>
+        </div>
+        <div className="flex-1 h-px border-t border-dashed border-slate-200 dark:border-slate-700/80" />
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
       <button

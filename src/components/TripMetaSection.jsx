@@ -1,4 +1,9 @@
-import { formatDurationHMM, formatMinsTo12H, parseTimeToMins } from '../utils/timeSchedule'
+import {
+  formatDurationHMM,
+  formatMinsTo12H,
+  haversineMeters,
+  parseTimeToMins,
+} from '../utils/timeSchedule'
 import AddEventButtons from './AddEventButtons'
 import { PlusIcon, RouteIcon, SwapIcon } from './Icons'
 
@@ -6,6 +11,10 @@ export default function TripMetaSection({
   trip,
   day,
   schedule,
+  gpsState,
+  liveRoadState,
+  nextPendingWp,
+  nowMins,
   viewMode,
   onSwitchDay,
   onAddNewDay,
@@ -52,6 +61,103 @@ export default function TripMetaSection({
       varianceAccent = 'border-t-emerald-500'
     }
     varianceSubText = 'At last completed stop'
+  }
+
+  // Live ETA KPI (Actual Start -> speed-based arrival prediction until geofence/arrival stamp)
+  const startedRows = schedule.rows.filter((r) => parseTimeToMins(r.actualStart) !== null)
+  const activeStartedRows = startedRows.filter((r) => parseTimeToMins(r.actualReach) === null)
+
+  let etaTitle = 'Live Arrival ETA'
+  let etaValueText = '--:--'
+  let etaBadgeText = ''
+  let etaAccentClass = 'border-t-slate-300 dark:border-t-slate-600'
+  let etaValueColorClass = 'text-slate-400 dark:text-slate-500'
+  let etaSubPrimary = 'Set "Actual Start" to track'
+  let etaSubSecondary = ''
+
+  if (startedRows.length > 0 && activeStartedRows.length === 0) {
+    const reachedRows = startedRows.filter((r) => parseTimeToMins(r.actualReach) !== null)
+    const lastReached = reachedRows[reachedRows.length - 1]
+    const firstStartMins = parseTimeToMins(startedRows[0].actualStart)
+    const reachMins = parseTimeToMins(lastReached?.actualReach)
+    const destName =
+      lastReached?.type === 'drive'
+        ? lastReached?.to || 'Destination'
+        : lastReached?.label || 'Stop'
+
+    etaTitle = 'Actual Arrival'
+    etaValueText = reachMins !== null ? formatMinsTo12H(reachMins) : 'Reached'
+    etaBadgeText = 'Reached'
+    etaAccentClass = 'border-t-emerald-500'
+    etaValueColorClass = 'text-emerald-600 dark:text-emerald-400'
+    etaSubPrimary = `Started ${formatMinsTo12H(firstStartMins)}`
+    etaSubSecondary = `Arrived at ${destName}`
+  } else if (activeStartedRows.length > 0) {
+    const activeRow = activeStartedRows[activeStartedRows.length - 1]
+    const firstStartMins = parseTimeToMins(startedRows[0].actualStart)
+    const activeStartMins = parseTimeToMins(activeRow.actualStart)
+    const destName =
+      activeRow.type === 'drive' ? activeRow.to || 'Destination' : activeRow.label || 'Stop'
+
+    etaAccentClass = 'border-t-teal-500'
+    etaSubPrimary = `Started ${formatMinsTo12H(firstStartMins)}`
+
+    if (activeRow.type !== 'drive') {
+      const stopDur = Math.max(0, parseInt(activeRow.plannedDurationMins, 10) || 0)
+      etaTitle = 'Stop Progress'
+      etaValueText = formatMinsTo12H(activeStartMins + stopDur)
+      etaValueColorClass = 'text-teal-600 dark:text-teal-400'
+      etaSubSecondary = `Resuming from ${destName}`
+    } else {
+      let remKm = Math.max(0, parseFloat(activeRow.distance) || 0)
+      if (
+        gpsState?.lastLat != null &&
+        gpsState?.lastLng != null &&
+        nextPendingWp?.id === activeRow.id &&
+        nextPendingWp?.lat != null &&
+        nextPendingWp?.lng != null
+      ) {
+        const wpKey = `${nextPendingWp.id}:${nextPendingWp.lat},${nextPendingWp.lng}`
+        if (liveRoadState?.wpKey === wpKey && liveRoadState?.distanceMeters != null) {
+          remKm = liveRoadState.distanceMeters / 1000
+        } else {
+          remKm = haversineMeters(
+            gpsState.lastLat,
+            gpsState.lastLng,
+            nextPendingWp.lat,
+            nextPendingWp.lng
+          ) / 1000
+        }
+      }
+
+      const gpsRunning = Boolean(gpsState?.isTracking || gpsState?.isSimulating)
+      const liveSpeed = gpsState?.lastSpeedKmh
+      const plannedSpeed = parseFloat(activeRow.speed) || 0
+
+      if (gpsRunning && liveSpeed != null && liveSpeed >= 3) {
+        const etaMins = Math.round(nowMins + (remKm / liveSpeed) * 60)
+        etaValueText = formatMinsTo12H(etaMins)
+        etaBadgeText = `${Math.round(liveSpeed)} km/h`
+        etaValueColorClass = 'text-teal-600 dark:text-teal-400'
+        etaSubSecondary = `${remKm.toFixed(1)} km left to ${destName}`
+      } else if (gpsRunning && liveSpeed != null && liveSpeed < 3) {
+        etaAccentClass = 'border-t-amber-500'
+        etaValueText = '0 km/h'
+        etaBadgeText = 'Paused'
+        etaValueColorClass = 'text-amber-600 dark:text-amber-400'
+        etaSubSecondary = `${remKm.toFixed(1)} km left • Move to calc`
+      } else if (plannedSpeed > 0 && remKm > 0) {
+        const etaMins = Math.round(nowMins + (remKm / plannedSpeed) * 60)
+        etaValueText = `~${formatMinsTo12H(etaMins)}`
+        etaBadgeText = 'Est.'
+        etaValueColorClass = 'text-teal-600 dark:text-teal-400'
+        etaSubSecondary = `@ ${Math.round(plannedSpeed)} km/h (${remKm.toFixed(1)} km)`
+      } else {
+        etaValueText = 'En Route'
+        etaValueColorClass = 'text-teal-600 dark:text-teal-400'
+        etaSubSecondary = gpsRunning ? 'Waiting for GPS speed' : 'Start Live GPS for ETA'
+      }
+    }
   }
 
   return (
@@ -154,7 +260,7 @@ export default function TripMetaSection({
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
         <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-sky-500 shadow-xs">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Total Distance
@@ -203,7 +309,7 @@ export default function TripMetaSection({
         </div>
 
         <div
-          className={`col-span-2 lg:col-span-1 bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${varianceAccent} shadow-xs`}
+          className={`bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${varianceAccent} shadow-xs`}
         >
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Schedule Variance
@@ -212,6 +318,36 @@ export default function TripMetaSection({
             {varianceText}
           </div>
           <span className="text-xs text-slate-500 dark:text-slate-400">{varianceSubText}</span>
+        </div>
+
+        <div
+          className={`bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${etaAccentClass} shadow-xs`}
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
+              {etaTitle}
+            </span>
+            {etaBadgeText && (
+              <span
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                  etaBadgeText === 'Reached'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                    : etaBadgeText === 'Paused'
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                      : 'bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+                }`}
+              >
+                {etaBadgeText}
+              </span>
+            )}
+          </div>
+          <div className={`text-xl sm:text-2xl font-extrabold tabular-nums mt-0.5 ${etaValueColorClass}`}>
+            {etaValueText}
+          </div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+            <div className="truncate">{etaSubPrimary}</div>
+            {etaSubSecondary && <div className="truncate text-[11px]">{etaSubSecondary}</div>}
+          </div>
         </div>
       </div>
 

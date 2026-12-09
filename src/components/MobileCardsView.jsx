@@ -1,4 +1,6 @@
+import { Fragment } from 'react'
 import { formatDurationHMM, formatMinsTo24H } from '../utils/timeSchedule'
+import AddEventButtons from './AddEventButtons'
 import DurationInput from './DurationInput'
 import { CarIcon, CoffeeIcon, FlagIcon, MapPinIcon, RouteIcon } from './Icons'
 
@@ -11,9 +13,10 @@ export default function MobileCardsView({
   onOpenGpsModal,
   onOpenLegInGoogleMaps,
   onApplyMapEtaSpeed,
+  onInsertRow,
 }) {
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       {rows.map((r, idx) => {
         const isDrive = r.type === 'drive'
         const hasFromCoords = r.fromLat != null && r.fromLng != null
@@ -36,10 +39,10 @@ export default function MobileCardsView({
           : 'bg-amber-50/50 border-amber-200/80 dark:bg-amber-950/20 dark:border-amber-700/40'
 
         return (
-          <div
-            key={r.id}
-            className={`rounded-2xl border border-l-4 ${cardAccent} ${cardSurface} backdrop-blur-md shadow-xs dark:shadow-lg dark:shadow-black/15 p-4 transition`}
-          >
+          <Fragment key={r.id}>
+            <div
+              className={`rounded-2xl border border-l-4 ${cardAccent} ${cardSurface} backdrop-blur-md shadow-xs dark:shadow-lg dark:shadow-black/15 p-4 transition`}
+            >
             {/* Top Row: Badge, Type & Controls */}
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-700/70">
               <div className="flex items-center gap-2.5">
@@ -371,6 +374,14 @@ export default function MobileCardsView({
               </div>
             </div>
           </div>
+
+          {idx < rows.length - 1 && (
+            <AddEventButtons
+              variant="divider"
+              onAddRow={(type) => onInsertRow(type, idx + 1)}
+            />
+          )}
+          </Fragment>
         )
       })}
     </div>

@@ -24,6 +24,7 @@ export default function HeaderBar({
   onCloudSave,
   onOpenConflicts,
   onCloudPull,
+  onDiscardLocal,
   onSwitchTrip,
   onOpenTripLibrary,
   onOpenGmapsSettings,
@@ -206,6 +207,20 @@ export default function HeaderBar({
                           ? `↑ Save (${unsavedCount})`
                           : '✓ Synced'}
                     </span>
+                  </button>
+                )}
+
+                {(hasUnsaved || conflictCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={onDiscardLocal}
+                    disabled={isSaving || isLoading}
+                    title="Discard all local edits made after last Firebase save and restore synced data"
+                    aria-label="Discard unsaved local changes"
+                    className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-700/60 active:scale-95 text-xs font-bold px-2.5 py-2 rounded-xl transition flex items-center gap-1 disabled:opacity-60"
+                  >
+                    <span>↺</span>
+                    <span className="hidden sm:inline">Discard</span>
                   </button>
                 )}
 
