@@ -79,10 +79,6 @@ export default function DriveModeView({
 
   const rows = schedule.rows || []
   const activeIdx = (() => {
-    const pinnedPending = rows.findIndex(
-      (r) => parseTimeToMins(r.actualReach) === null && r.lat != null && r.lng != null
-    )
-    if (pinnedPending >= 0) return pinnedPending
     const startedPending = rows.findIndex(
       (r) => parseTimeToMins(r.actualStart) !== null && parseTimeToMins(r.actualReach) === null
     )
@@ -879,7 +875,7 @@ export default function DriveModeView({
                 className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl shadow-sm transition flex items-center gap-2"
               >
                 <FlagIcon className="w-4 h-4" />
-                <span>Arrived Now</span>
+                <span>{isDriveLeg ? 'Arrived Now' : 'Finish Break & Depart'}</span>
               </button>
             )}
             <button

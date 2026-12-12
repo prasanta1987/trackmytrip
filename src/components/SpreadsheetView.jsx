@@ -231,7 +231,11 @@ export default function SpreadsheetView({
                       <button
                         type="button"
                         onClick={() => onOpenGpsModal(r.id, 'to')}
-                        title="Configure GPS Geofence"
+                        title={
+                          isDrive
+                            ? 'Configure GPS Geofence'
+                            : 'Optional map pin (auto-geofence skips Break rows)'
+                        }
                         className={`px-1.5 py-1 rounded text-[11px] font-semibold ${
                           r.lat != null
                             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'

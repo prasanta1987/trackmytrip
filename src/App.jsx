@@ -673,7 +673,11 @@ export default function App() {
     if (!trip) return null
     const day = trip.days.find((d) => d.id === trip.activeDayId) || trip.days[0]
     if (!day) return null
-    return day.rows.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null
+    return (
+      day.rows.find(
+        (r) => r.type === 'drive' && !r.actualReach && r.lat != null && r.lng != null
+      ) || null
+    )
   }, [])
 
   const refreshLiveRoadDistance = useCallback(
@@ -777,7 +781,9 @@ export default function App() {
 
   const nextPendingWp = useMemo(
     () =>
-      activeDay?.rows?.find((r) => !r.actualReach && r.lat != null && r.lng != null) || null,
+      activeDay?.rows?.find(
+        (r) => r.type === 'drive' && !r.actualReach && r.lat != null && r.lng != null
+      ) || null,
     [activeDay]
   )
 
