@@ -1,5 +1,9 @@
 import { Fragment } from 'react'
-import { formatDurationHMM, formatMinsTo24H } from '../utils/timeSchedule'
+import {
+  formatDurationHMM,
+  formatMinsTo24H,
+  isOsrmDistanceActive,
+} from '../utils/timeSchedule'
 import AddEventButtons from './AddEventButtons'
 import DurationInput from './DurationInput'
 import { CarIcon, CoffeeIcon, FlagIcon, MapPinIcon, RouteIcon } from './Icons'
@@ -13,6 +17,7 @@ export default function MobileCardsView({
   onOpenGpsModal,
   onOpenLegInGoogleMaps,
   onApplyMapEtaSpeed,
+  onRecalculateLegDistance,
   onInsertRow,
 }) {
   return (
@@ -178,9 +183,21 @@ export default function MobileCardsView({
 
                 <div className="grid grid-cols-2 sm:col-span-4 gap-2.5">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                      Dist (km)
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Dist (km)
+                      </label>
+                      {hasFromCoords && hasCoords && onRecalculateLegDistance && (
+                        <button
+                          type="button"
+                          onClick={() => onRecalculateLegDistance(r.id)}
+                          title="Recalculate road distance & Map ETA from pinned coordinates"
+                          className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 px-1.5 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-500/30 transition"
+                        >
+                          ↻
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="number"
                       min="0"
@@ -190,6 +207,11 @@ export default function MobileCardsView({
                       onChange={(e) => onUpdateRowField(r.id, 'distance', e.target.value)}
                       className="w-full font-mono text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 focus:outline-none placeholder-slate-400 dark:placeholder-slate-500 transition"
                     />
+                    {hasFromCoords && hasCoords && (
+                      <div className="mt-1.5 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500 py-1">
+                        {isOsrmDistanceActive(r) ? 'Progress: OSRM' : 'Progress: Air-scaled'}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">

@@ -1,25 +1,30 @@
 import { haversineMeters } from '../utils/timeSchedule'
 
 async function queryOsrmRoute(lat1, lng1, lat2, lng2) {
+  const straightMeters = haversineMeters(lat1, lng1, lat2, lng2)
+
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=false`
+    const url = `https://router.project-osrm.org/route/v1/driving/${lng1},${lat1};${lng2},${lat2}?overview=false&alternatives=true&snapping=any`
     const res = await fetch(url)
     if (!res.ok) throw new Error('OSRM failed')
     const data = await res.json()
-    if (data.routes && data.routes.length > 0) {
+    const validRoutes = (data?.routes || [])
+      .filter((r) => Number.isFinite(r?.distance) && r.distance >= straightMeters * 0.9)
+      .sort((a, b) => a.distance - b.distance)
+
+    if (validRoutes.length > 0) {
       return {
-        distanceMeters: data.routes[0].distance,
-        durationSeconds: data.routes[0].duration,
+        distanceMeters: validRoutes[0].distance,
+        durationSeconds: validRoutes[0].duration,
         estimated: false,
       }
     }
   } catch {
-    // Fallback below when offline or OSRM unavailable.
+    // Fallback below when offline, OSRM unavailable, or local lane unmapped.
   }
 
-  const straightMeters = haversineMeters(lat1, lng1, lat2, lng2)
-  const estMeters = straightMeters * 1.25
-  const estSeconds = (estMeters / 1000 / 45) * 3600
+  const estMeters = straightMeters * 1.2
+  const estSeconds = (estMeters / 1000 / 35) * 3600
   return {
     distanceMeters: estMeters,
     durationSeconds: estSeconds,
@@ -39,7 +44,7 @@ export async function fetchOsrmLegRoute(lat1, lng1, lat2, lng2) {
   )
   const km = Math.max(1, Math.round(distanceMeters / 1000))
   const etaMins = Math.max(1, Math.round(durationSeconds / 60))
-  const impliedSpeed = estimated ? 45 : Math.max(10, Math.round(km / (etaMins / 60)))
+  const impliedSpeed = estimated ? 35 : Math.max(10, Math.round(km / (etaMins / 60)))
   return { km, etaMins, impliedSpeed, estimated }
 }
 
@@ -90,7 +95,8 @@ export function parseGmapsOrCoords(rawText) {
   const text = (rawText || '').trim()
   if (!text) return null
 
-  const pinMatch = text.match(/!3d([-+]?\d+\.\d+)!4d([-+]?\d+\.\d+)/)
+  const allPins = [...text.matchAll(/!3d([-+]?\d+\.\d+)!4d([-+]?\d+\.\d+)/g)]
+  const pinMatch = allPins.length > 0 ? allPins[allPins.length - 1] : null
   const atMatch = text.match(/@([-+]?\d+\.\d+),([-+]?\d+\.\d+)/)
   const pairMatch = text.match(/([-+]?\d{1,2}\.\d+)\s*,\s*([-+]?\d{1,3}\.\d+)/)
 
@@ -99,7 +105,9 @@ export function parseGmapsOrCoords(rawText) {
 
   const lat = parseFloat(match[1])
   const lng = parseFloat(match[2])
-  if (Number.isNaN(lat) || Number.isNaN(lng)) return null
+  if (Number.isNaN(lat) || Number.isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null
+  }
 
   return {
     lat,

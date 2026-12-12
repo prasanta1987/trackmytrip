@@ -1,3 +1,4 @@
+import { getEffectiveGeofenceRadius } from '../utils/timeSchedule'
 import { MapPinIcon } from './Icons'
 
 export default function GpsTelemetryBar({
@@ -31,6 +32,11 @@ export default function GpsTelemetryBar({
 
   const speedLabel =
     gpsState.lastSpeedKmh !== null ? `${gpsState.lastSpeedKmh.toFixed(0)} km/h` : '-- km/h'
+
+  const effectiveGeofenceRadius = getEffectiveGeofenceRadius(
+    geofenceRadiusMeters,
+    gpsState.lastAccuracy
+  )
 
   return (
     <section className="bg-white/70 dark:bg-slate-800/65 backdrop-blur-md text-slate-800 dark:text-slate-100 border-b border-slate-200/80 dark:border-slate-700/80">
@@ -98,9 +104,8 @@ export default function GpsTelemetryBar({
                       type="button"
                       onClick={onRefreshRoadDistance}
                       title="Refresh live OSRM road distance"
-                      className={`text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition ${
-                        nextWaypointInfo.roadLoading ? 'animate-spin' : ''
-                      }`}
+                      className={`text-[10px] font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 transition ${nextWaypointInfo.roadLoading ? 'animate-spin' : ''
+                        }`}
                     >
                       ↻
                     </button>
@@ -135,37 +140,43 @@ export default function GpsTelemetryBar({
             {(gpsPermission === 'denied' ||
               gpsPermission === 'insecure' ||
               gpsPermission === 'unsupported') && (
-              <button
-                type="button"
-                onClick={onOpenGpsHelp}
-                className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 active:scale-95 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/35 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1.5"
-                title="GPS location access is blocked or unavailable — click for fix"
-              >
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-                <span>
-                  {gpsPermission === 'denied'
-                    ? 'GPS Blocked — Fix'
-                    : gpsPermission === 'insecure'
-                      ? 'HTTPS Needed'
-                      : 'GPS Unavailable'}
-                </span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  onClick={onOpenGpsHelp}
+                  className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 active:scale-95 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-500/35 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center gap-1.5"
+                  title="GPS location access is blocked or unavailable — click for fix"
+                >
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  <span>
+                    {gpsPermission === 'denied'
+                      ? 'GPS Blocked — Fix'
+                      : gpsPermission === 'insecure'
+                        ? 'HTTPS Needed'
+                        : 'GPS Unavailable'}
+                  </span>
+                </button>
+              )}
 
             <button
               type="button"
               onClick={onToggleLiveGps}
-              className={`${
-                gpsState.isTracking
+              className={`${gpsState.isTracking
                   ? 'bg-rose-600 hover:bg-rose-500 text-white'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-              } active:scale-95 font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5`}
+                } active:scale-95 font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5`}
             >
               <MapPinIcon className="w-4 h-4" />
               <span>{gpsState.isTracking ? 'Stop Live GPS' : 'Start Live GPS'}</span>
             </button>
 
-            <label className="flex items-center gap-2 bg-slate-50 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl cursor-pointer border border-slate-200 dark:border-slate-700 select-none transition">
+            <label
+              title={
+                gpsState.lastAccuracy != null && gpsState.lastAccuracy > 0
+                  ? `Triggers arrival within min(120% of GPS accuracy, 50m) = ${effectiveGeofenceRadius}m`
+                  : `Triggers arrival within ${geofenceRadiusMeters}m (when GPS accuracy is unavailable)`
+              }
+              className="flex items-center gap-2 bg-slate-50 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl cursor-pointer border border-slate-200 dark:border-slate-700 select-none transition"
+            >
               <input
                 type="checkbox"
                 checked={autoGeofence}
@@ -186,6 +197,11 @@ export default function GpsTelemetryBar({
                 <option value="500">500m</option>
                 <option value="1000">1km</option>
               </select>
+              {effectiveGeofenceRadius !== geofenceRadiusMeters && (
+                <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300">
+                  →{effectiveGeofenceRadius}m
+                </span>
+              )}
             </label>
 
             <button

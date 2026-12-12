@@ -63,6 +63,139 @@ export function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+/**
+ * Compute effective geofence radius: min(round(accuracy * 1.2), 50) when live GPS
+ * accuracy is known and positive; otherwise falls back to the configured base radius.
+ */
+export function getEffectiveGeofenceRadius(baseRadiusMeters, accuracyMeters) {
+  if (accuracyMeters != null && accuracyMeters > 0) {
+    return Math.min(50, Math.round(accuracyMeters * 1.2))
+  }
+  return baseRadiusMeters
+}
+
+/**
+ * Compute leg progress percentage from straight-line air distance, then apply that
+ * percentage to the user/OSM-configured leg distance (or coordLegKm if unconfigured).
+ */
+export function computeAirScaledLegProgress(row, lastLat, lastLng) {
+  const isDriveLeg = row?.type === 'drive'
+  const plannedLegKm = row && isDriveLeg ? Math.max(0, parseFloat(row.distance) || 0) : 0
+  const hasStartCoords = row?.fromLat != null && row?.fromLng != null
+  const hasEndCoords = row?.lat != null && row?.lng != null
+  const coordLegKm =
+    hasStartCoords && hasEndCoords
+      ? haversineMeters(row.fromLat, row.fromLng, row.lat, row.lng) / 1000
+      : 0
+
+  let totalLegKm = plannedLegKm > 0 ? plannedLegKm : coordLegKm
+  let remainingKm = totalLegKm
+  let coveredKm = 0
+  let progressPct = 0
+
+  if (row?.actualReach) {
+    return {
+      totalLegKm,
+      coveredKm: totalLegKm,
+      remainingKm: 0,
+      progressPct: 100,
+    }
+  }
+
+  if (row && lastLat != null && lastLng != null && hasEndCoords) {
+    const airRemainingKm = haversineMeters(lastLat, lastLng, row.lat, row.lng) / 1000
+    if (coordLegKm > 0) {
+      const airRatio = Math.max(0, Math.min(1, (coordLegKm - airRemainingKm) / coordLegKm))
+      progressPct = Math.max(0, Math.min(98, Math.round(airRatio * 100)))
+      const pctFactor = progressPct / 100
+      coveredKm = totalLegKm * pctFactor
+      remainingKm = totalLegKm * (1 - pctFactor)
+    } else {
+      remainingKm = airRemainingKm
+      totalLegKm = plannedLegKm > 0 ? Math.max(plannedLegKm, airRemainingKm) : airRemainingKm
+      coveredKm = Math.max(0, totalLegKm - remainingKm)
+      progressPct =
+        totalLegKm > 0 ? Math.max(0, Math.min(98, Math.round((coveredKm / totalLegKm) * 100))) : 0
+    }
+  }
+
+  return {
+    totalLegKm,
+    coveredKm,
+    remainingKm,
+    progressPct,
+  }
+}
+
+/**
+ * Returns true when a drive leg's current distance still matches the OSRM-calculated value
+ * (i.e. the user accepted OSRM and did not manually override Dist).
+ */
+export function isOsrmDistanceActive(row) {
+  if (!row || row.type !== 'drive') return false
+  if (
+    row.osrmDistanceKm === null ||
+    row.osrmDistanceKm === undefined ||
+    row.osrmDistanceKm === ''
+  ) {
+    return false
+  }
+  const distNum = Number(row.distance)
+  const osrmNum = Number(row.osrmDistanceKm)
+  return (
+    row.distance !== '' &&
+    row.distance != null &&
+    !Number.isNaN(distNum) &&
+    !Number.isNaN(osrmNum) &&
+    distNum > 0 &&
+    distNum === osrmNum
+  )
+}
+
+/**
+ * Hybrid leg progress:
+ * - If Dist matches OSRM's distance, use live OSRM road distance (with spike guard & offline air fallback).
+ * - If Dist was manually changed (or OSRM wasn't used), scale progress proportionally from air distance.
+ */
+export function computeHybridLegProgress(row, lastLat, lastLng, liveRoadState) {
+  const useOsrm = isOsrmDistanceActive(row)
+  const airResult = computeAirScaledLegProgress(row, lastLat, lastLng)
+
+  if (row?.actualReach) {
+    return { ...airResult, mode: useOsrm ? 'osrm' : 'air' }
+  }
+
+  if (useOsrm && lastLat != null && lastLng != null && row?.lat != null && row?.lng != null) {
+    const wpKey = `${row.id}:${row.lat},${row.lng}`
+    if (liveRoadState?.wpKey === wpKey && liveRoadState?.distanceMeters != null) {
+      const liveRoadKm = liveRoadState.distanceMeters / 1000
+      const plannedLegKm = Math.max(0, parseFloat(row.distance) || 0)
+
+      // Guard against mid-drive OSRM U-turn spikes (>25% above planned leg distance)
+      if (plannedLegKm <= 0 || liveRoadKm <= plannedLegKm * 1.25) {
+        const totalLegKm = plannedLegKm > 0 ? Math.max(plannedLegKm, liveRoadKm) : liveRoadKm
+        const remainingKm = liveRoadKm
+        const coveredKm = Math.max(0, totalLegKm - remainingKm)
+        const progressPct =
+          totalLegKm > 0
+            ? Math.max(0, Math.min(98, Math.round((coveredKm / totalLegKm) * 100)))
+            : 0
+        return {
+          totalLegKm,
+          coveredKm,
+          remainingKm,
+          progressPct,
+          mode: 'osrm',
+        }
+      }
+      return { ...airResult, mode: 'air-fallback' }
+    }
+    return { ...airResult, mode: 'air-fallback' }
+  }
+
+  return { ...airResult, mode: 'air' }
+}
+
 export function computeSchedule(day) {
   const startMins = parseTimeToMins(day?.startTime) ?? 360
   let cursorMins = startMins

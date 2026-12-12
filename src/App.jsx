@@ -24,6 +24,12 @@ import { auth } from './firebase'
 import { usePwaAutoUpdate } from './hooks/usePwaAutoUpdate'
 import { usePwaInstall } from './hooks/usePwaInstall'
 import {
+  computeSyncDiffFromBaseline,
+  haveSameIdLists,
+  loadSyncBaseline,
+  saveSyncBaseline,
+} from './services/baselineStore'
+import {
   checkCloudConflictsForDirty,
   commitCloudTripChanges,
   fetchCloudTrips,
@@ -42,6 +48,7 @@ import {
   formatMinsTo12H,
   formatMinsTo24H,
   getCurrentTime24H,
+  getEffectiveGeofenceRadius,
   haversineMeters,
   parseTimeToMins,
 } from './utils/timeSchedule'
@@ -234,9 +241,15 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false)
   const [isGmapsSettingsOpen, setIsGmapsSettingsOpen] = useState(false)
   const [confirmDialog, setConfirmDialog] = useState(null)
+  const [baselineState, setBaselineState] = useState({
+    uid: null,
+    hasBaseline: false,
+    tripsById: {},
+  })
 
   const appStateRef = useRef(appState)
   const syncMetaRef = useRef(syncMeta)
+  const baselineStateRef = useRef(baselineState)
   const gpsStateRef = useRef(gpsState)
   const watchIdRef = useRef(null)
   const simTimerRef = useRef(null)
@@ -292,6 +305,34 @@ export default function App() {
   const { appVersion, checkingUpdate, checkForUpdate } = usePwaAutoUpdate(showToast)
   const pwaInstall = usePwaInstall({ onToast: showToast })
 
+  const commitBaseline = useCallback((uid, nextTripsById, nextSyncedVersions = {}) => {
+    if (!uid) return
+    const nextState = { uid, hasBaseline: true, tripsById: nextTripsById }
+    baselineStateRef.current = nextState
+    setBaselineState(nextState)
+    void saveSyncBaseline(uid, nextTripsById, nextSyncedVersions)
+  }, [])
+
+  useEffect(() => {
+    if (!authUser?.uid || !baselineState.hasBaseline || baselineState.uid !== authUser.uid) {
+      return
+    }
+    const { dirtyTripIds, deletedTripIds } = computeSyncDiffFromBaseline(
+      appState.trips,
+      baselineState.tripsById
+    )
+    const cur = syncMetaRef.current
+    if (
+      haveSameIdLists(cur.dirtyTripIds, dirtyTripIds) &&
+      haveSameIdLists(cur.deletedTripIds, deletedTripIds)
+    ) {
+      return
+    }
+    const nextMeta = { ...cur, dirtyTripIds, deletedTripIds }
+    syncMetaRef.current = nextMeta
+    setSyncMeta(nextMeta)
+  }, [authUser, appState.trips, baselineState])
+
   const markTripDirty = useCallback((tripId) => {
     if (!tripId) return
     setSyncMeta((prev) => ({
@@ -333,6 +374,10 @@ export default function App() {
         const mergedCloud = []
         let fastForwardedCount = 0
 
+        const prevBaseline =
+          baselineStateRef.current.uid === uid ? baselineStateRef.current.tripsById : {}
+        const nextBaseline = { ...prevBaseline }
+
         for (const item of cloudItems) {
           const { trip: cloudTrip, syncRev, updatedAtMs } = item
           const id = cloudTrip.id
@@ -343,8 +388,13 @@ export default function App() {
           if (!isDirty && !isDeleted) {
             if (baseRev !== syncRev) fastForwardedCount++
             nextSyncedVersions[id] = syncRev
+            nextBaseline[id] = cloudTrip
             mergedCloud.push(cloudTrip)
           } else {
+            // Backfill baseline if missing when remote hasn't changed since baseRev.
+            if (!nextBaseline[id] && baseRev === syncRev) {
+              nextBaseline[id] = cloudTrip
+            }
             // Local has outgoing edits/delete: only conflict if remote also changed since baseRev.
             if (baseRev !== syncRev) {
               detectedConflicts.push({
@@ -388,6 +438,7 @@ export default function App() {
           ),
           syncedVersions: nextSyncedVersions,
         }))
+        commitBaseline(uid, nextBaseline, nextSyncedVersions)
 
         setSyncConflicts(detectedConflicts)
 
@@ -436,7 +487,7 @@ export default function App() {
         setSyncStatus('idle')
       }
     },
-    [showToast]
+    [commitBaseline, showToast]
   )
 
   useEffect(() => {
@@ -453,15 +504,18 @@ export default function App() {
             : null
         const resolvedState = matchedRouteTrip
           ? {
-              ...userState,
-              activeTripId: matchedRouteTrip.id,
-              viewMode: route.mode || 'cards',
-            }
+            ...userState,
+            activeTripId: matchedRouteTrip.id,
+            viewMode: route.mode || 'cards',
+          }
           : {
-              ...userState,
-              viewMode: userState.viewMode === 'drive' ? 'cards' : userState.viewMode,
-            }
+            ...userState,
+            viewMode: userState.viewMode === 'drive' ? 'cards' : userState.viewMode,
+          }
         const userSync = loadUserSyncMeta(user.uid)
+        const emptyBaseline = { uid: user.uid, hasBaseline: false, tripsById: {} }
+        baselineStateRef.current = emptyBaseline
+        setBaselineState(emptyBaseline)
         appStateRef.current = resolvedState
         syncMetaRef.current = userSync
         setAppState(resolvedState)
@@ -469,11 +523,27 @@ export default function App() {
         setSyncConflicts([])
         setIsSyncModalOpen(false)
         setPageView(matchedRouteTrip ? 'editor' : 'home')
-        void pullCloudTrips(user.uid, { silent: true })
+        void (async () => {
+          const loadedBaseline = await loadSyncBaseline(user.uid)
+          if (loadedUidRef.current !== user.uid) return
+          if (loadedBaseline) {
+            const nextBaselineState = {
+              uid: user.uid,
+              hasBaseline: true,
+              tripsById: loadedBaseline.tripsById,
+            }
+            baselineStateRef.current = nextBaselineState
+            setBaselineState(nextBaselineState)
+          }
+          await pullCloudTrips(user.uid, { silent: true })
+        })()
       } else if (!user) {
         loadedUidRef.current = null
         const empty = createEmptyAppState()
         const emptySync = { dirtyTripIds: [], deletedTripIds: [], syncedVersions: {} }
+        const emptyBaseline = { uid: null, hasBaseline: false, tripsById: {} }
+        baselineStateRef.current = emptyBaseline
+        setBaselineState(emptyBaseline)
         appStateRef.current = empty
         syncMetaRef.current = emptySync
         setAppState(empty)
@@ -686,13 +756,18 @@ export default function App() {
 
       refreshLiveRoadDistance(lat, lng, nextWp)
 
+      const effectiveRadiusMeters = getEffectiveGeofenceRadius(
+        curState.geofenceRadiusMeters,
+        accuracy
+      )
       const distMeters = haversineMeters(lat, lng, nextWp.lat, nextWp.lng)
-      if (curState.autoGeofence && distMeters <= curState.geofenceRadiusMeters) {
+
+      if (curState.autoGeofence && distMeters <= effectiveRadiusMeters) {
         const wpName =
           nextWp.type === 'drive' ? nextWp.to || 'Destination' : nextWp.label || 'Stop'
         stampNow(nextWp.id, 'actualReach')
         showToast(
-          `🎯 Auto-Arrived at ${wpName} (within ${curState.geofenceRadiusMeters}m)!`,
+          `🎯 Auto-Arrived at ${wpName} (within ${effectiveRadiusMeters}m)!`,
           'success'
         )
       }
@@ -1011,6 +1086,7 @@ export default function App() {
         return {
           ...r,
           distance: result.km,
+          osrmDistanceKm: result.estimated ? null : result.km,
           mapEtaMins: result.etaMins,
           speed:
             r.speed !== '' && r.speed != null && Number(r.speed) > 0
@@ -1031,6 +1107,21 @@ export default function App() {
         'success'
       )
     }
+  }
+
+  async function handleRecalculateLegDistance(rowId) {
+    const row = activeDay?.rows?.find((r) => r.id === rowId)
+    if (
+      !row ||
+      row.fromLat == null ||
+      row.fromLng == null ||
+      row.lat == null ||
+      row.lng == null
+    ) {
+      showToast('Pin both From and To locations first.', 'info')
+      return
+    }
+    await calculateOsrmLegDistance(rowId, row.fromLat, row.fromLng, row.lat, row.lng)
   }
 
   function handleSwitchTrip(tripId) {
@@ -1679,13 +1770,22 @@ export default function App() {
         syncMeta.deletedTripIds
       )
 
-      setSyncMeta((prev) => {
-        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
-        prev.deletedTripIds.forEach((delId) => {
-          delete nextVersions[delId]
-        })
-        return { dirtyTripIds: [], deletedTripIds: [], syncedVersions: nextVersions }
+      const nextVersions = { ...syncMeta.syncedVersions, ...newSyncRevs }
+      const nextBaseline = { ...baselineStateRef.current.tripsById }
+      const dirtySet = new Set(syncMeta.dirtyTripIds)
+      const deletedSet = new Set(syncMeta.deletedTripIds)
+      appState.trips.forEach((t) => {
+        if (dirtySet.has(t.id) && !deletedSet.has(t.id)) {
+          nextBaseline[t.id] = normalizeTrip(structuredClone(t))
+        }
       })
+      syncMeta.deletedTripIds.forEach((delId) => {
+        delete nextVersions[delId]
+        delete nextBaseline[delId]
+      })
+
+      commitBaseline(authUser.uid, nextBaseline, nextVersions)
+      setSyncMeta({ dirtyTripIds: [], deletedTripIds: [], syncedVersions: nextVersions })
 
       showToast(
         `Saved ${opCount} change${opCount === 1 ? '' : 's'} to Firebase Firestore!`,
@@ -1703,6 +1803,7 @@ export default function App() {
 
   function handleResolveAcceptRemote(conflict) {
     const id = conflict.tripId
+    const nextBaseline = { ...baselineStateRef.current.tripsById }
     if (conflict.remoteTrip) {
       setAppState((prev) => {
         const exists = prev.trips.some((t) => t.id === id)
@@ -1715,10 +1816,13 @@ export default function App() {
           activeTripId: prev.activeTripId || conflict.remoteTrip.id,
         }
       })
+      const nextVersions = { ...syncMetaRef.current.syncedVersions, [id]: conflict.remoteSyncRev }
+      nextBaseline[id] = normalizeTrip(structuredClone(conflict.remoteTrip))
+      commitBaseline(authUser?.uid, nextBaseline, nextVersions)
       setSyncMeta((prev) => ({
         dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
         deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
-        syncedVersions: { ...prev.syncedVersions, [id]: conflict.remoteSyncRev },
+        syncedVersions: nextVersions,
       }))
     } else {
       // Remote deleted it -> discard local copy as well.
@@ -1730,15 +1834,15 @@ export default function App() {
           activeTripId: prev.activeTripId === id ? remaining[0]?.id || null : prev.activeTripId,
         }
       })
-      setSyncMeta((prev) => {
-        const nextVersions = { ...prev.syncedVersions }
-        delete nextVersions[id]
-        return {
-          dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
-          deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
-          syncedVersions: nextVersions,
-        }
-      })
+      const nextVersions = { ...syncMetaRef.current.syncedVersions }
+      delete nextVersions[id]
+      delete nextBaseline[id]
+      commitBaseline(authUser?.uid, nextBaseline, nextVersions)
+      setSyncMeta((prev) => ({
+        dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
+        deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+        syncedVersions: nextVersions,
+      }))
     }
 
     setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
@@ -1756,15 +1860,23 @@ export default function App() {
         conflict.isLocalDeleted ? [] : [id],
         conflict.isLocalDeleted ? [id] : []
       )
-      setSyncMeta((prev) => {
-        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
-        if (conflict.isLocalDeleted) delete nextVersions[id]
-        return {
-          dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
-          deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
-          syncedVersions: nextVersions,
+      const nextVersions = { ...syncMetaRef.current.syncedVersions, ...newSyncRevs }
+      const nextBaseline = { ...baselineStateRef.current.tripsById }
+      if (conflict.isLocalDeleted) {
+        delete nextVersions[id]
+        delete nextBaseline[id]
+      } else {
+        const localTrip = appStateRef.current.trips.find((t) => t.id === id)
+        if (localTrip) {
+          nextBaseline[id] = normalizeTrip(structuredClone(localTrip))
         }
-      })
+      }
+      commitBaseline(authUser.uid, nextBaseline, nextVersions)
+      setSyncMeta((prev) => ({
+        dirtyTripIds: prev.dirtyTripIds.filter((dId) => dId !== id),
+        deletedTripIds: prev.deletedTripIds.filter((dId) => dId !== id),
+        syncedVersions: nextVersions,
+      }))
       setSyncConflicts((prev) => prev.filter((c) => c.tripId !== id))
       showToast('Pushed this device version to Firebase', 'success')
     } catch (err) {
@@ -1813,17 +1925,24 @@ export default function App() {
         safeDirty,
         safeDeleted
       )
-      setSyncMeta((prev) => {
-        const nextVersions = { ...prev.syncedVersions, ...newSyncRevs }
-        safeDeleted.forEach((delId) => {
-          delete nextVersions[delId]
-        })
-        return {
-          dirtyTripIds: prev.dirtyTripIds.filter((id) => conflictIds.has(id)),
-          deletedTripIds: prev.deletedTripIds.filter((id) => conflictIds.has(id)),
-          syncedVersions: nextVersions,
+      const nextVersions = { ...syncMeta.syncedVersions, ...newSyncRevs }
+      const nextBaseline = { ...baselineStateRef.current.tripsById }
+      const safeDirtySet = new Set(safeDirty)
+      appState.trips.forEach((t) => {
+        if (safeDirtySet.has(t.id)) {
+          nextBaseline[t.id] = normalizeTrip(structuredClone(t))
         }
       })
+      safeDeleted.forEach((delId) => {
+        delete nextVersions[delId]
+        delete nextBaseline[delId]
+      })
+      commitBaseline(authUser.uid, nextBaseline, nextVersions)
+      setSyncMeta((prev) => ({
+        dirtyTripIds: prev.dirtyTripIds.filter((id) => conflictIds.has(id)),
+        deletedTripIds: prev.deletedTripIds.filter((id) => conflictIds.has(id)),
+        syncedVersions: nextVersions,
+      }))
       showToast(`Saved ${opCount} non-conflicting change(s) to Firebase!`, 'success')
     } catch (err) {
       showToast(err?.message || 'Failed to save changes', 'error')
@@ -1846,20 +1965,84 @@ export default function App() {
       return
     }
 
+    const canRestoreOffline =
+      baselineStateRef.current.hasBaseline && baselineStateRef.current.uid === authUser.uid
+
     setConfirmDialog({
       title: 'Discard All Unsaved Changes?',
-      description: `This will discard all unsaved local edits, new drafts, and deletions (${unsavedCount} unsaved change(s)) and restore your exact last saved data from Firebase.`,
+      description: canRestoreOffline
+        ? `This will discard all unsaved local edits, new drafts, and deletions (${unsavedCount} unsaved change(s)) and restore your saved IndexedDB snapshot immediately (works offline).`
+        : `This will discard all unsaved local edits, new drafts, and deletions (${unsavedCount} unsaved change(s)) and restore your exact last saved data from Firebase.`,
       confirmLabel: 'Discard & Restore',
       tone: 'danger',
       onConfirm: async () => {
         setConfirmDialog(null)
+
+        if (canRestoreOffline) {
+          const baseMap = baselineStateRef.current.tripsById
+          const seen = new Set()
+          const restoredTrips = []
+
+          for (const t of appStateRef.current.trips) {
+            if (baseMap[t.id]) {
+              const baseCopy = normalizeTrip(structuredClone(baseMap[t.id]))
+              if (t.activeDayId && baseCopy.days.some((d) => d.id === t.activeDayId)) {
+                baseCopy.activeDayId = t.activeDayId
+              }
+              restoredTrips.push(baseCopy)
+              seen.add(t.id)
+            }
+          }
+          for (const [id, trip] of Object.entries(baseMap)) {
+            if (!seen.has(id)) {
+              restoredTrips.push(normalizeTrip(structuredClone(trip)))
+            }
+          }
+
+          const nextSyncMeta = {
+            dirtyTripIds: [],
+            deletedTripIds: [],
+            syncedVersions: { ...syncMetaRef.current.syncedVersions },
+          }
+          syncMetaRef.current = nextSyncMeta
+          setSyncMeta(nextSyncMeta)
+          setSyncConflicts([])
+          setIsSyncModalOpen(false)
+
+          const hadOpenTripInBaseline = restoredTrips.some(
+            (t) => t.id === appStateRef.current.activeTripId
+          )
+          setAppState((prev) => ({
+            ...prev,
+            trips: restoredTrips,
+            activeTripId: hadOpenTripInBaseline
+              ? prev.activeTripId
+              : restoredTrips[0]?.id || null,
+          }))
+
+          if (pageView === 'editor' && !hadOpenTripInBaseline) {
+            setPageView('home')
+            syncBrowserUrl('home', null, 'cards', { replace: true })
+          }
+
+          showToast(
+            restoredTrips.length > 0
+              ? `Discarded local changes and restored ${restoredTrips.length} trip(s) from IndexedDB snapshot.`
+              : 'Discarded local changes. No trips in saved snapshot.',
+            'success'
+          )
+          return
+        }
+
         setSyncStatus('loading')
         try {
           const cloudItems = await fetchCloudTrips(authUser.uid)
           const nextTrips = cloudItems.map((item) => item.trip)
           const nextSyncedVersions = {}
+          const nextBaseline = {}
           cloudItems.forEach(({ trip, syncRev }) => {
             nextSyncedVersions[trip.id] = syncRev
+            nextBaseline[trip.id] = trip
           })
 
           const nextSyncMeta = {
@@ -1868,6 +2051,7 @@ export default function App() {
             syncedVersions: nextSyncedVersions,
           }
 
+          commitBaseline(authUser.uid, nextBaseline, nextSyncedVersions)
           syncMetaRef.current = nextSyncMeta
           setSyncMeta(nextSyncMeta)
           setSyncConflicts([])
@@ -1927,36 +2111,36 @@ export default function App() {
 
       {!isDriveMode && (
         <HeaderBar
-        trips={appState.trips}
-        activeTripId={appState.activeTripId}
-        hasGmapsKey={Boolean(gmapsApiKey)}
-        theme={theme}
-        authUser={authUser}
-        authLoading={authLoading}
-        pageView={pageView}
-        unsavedCount={unsavedCount}
-        conflictCount={syncConflicts.length}
-        syncStatus={syncStatus}
-        appVersion={appVersion}
-        checkingUpdate={checkingUpdate}
-        isStandalone={pwaInstall.isStandalone}
-        hasNativeInstallPrompt={pwaInstall.hasNativePrompt}
-        onInstallApp={pwaInstall.promptInstall}
-        onCheckUpdate={checkForUpdate}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        onGoHome={handleGoHome}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
-        onCloudSave={handleCloudSave}
-        onOpenConflicts={() => setIsSyncModalOpen(true)}
-        onCloudPull={handleCloudPull}
-        onDiscardLocal={handleDiscardLocalChanges}
-        onSwitchTrip={handleSwitchTrip}
-        onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
-        onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
-        onCreateNewTrip={handleCreateNewTrip}
-        onOpenExportModal={() => setIsExportOpen(true)}
-      />
+          trips={appState.trips}
+          activeTripId={appState.activeTripId}
+          hasGmapsKey={Boolean(gmapsApiKey)}
+          theme={theme}
+          authUser={authUser}
+          authLoading={authLoading}
+          pageView={pageView}
+          unsavedCount={unsavedCount}
+          conflictCount={syncConflicts.length}
+          syncStatus={syncStatus}
+          appVersion={appVersion}
+          checkingUpdate={checkingUpdate}
+          isStandalone={pwaInstall.isStandalone}
+          hasNativeInstallPrompt={pwaInstall.hasNativePrompt}
+          onInstallApp={pwaInstall.promptInstall}
+          onCheckUpdate={checkForUpdate}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onGoHome={handleGoHome}
+          onSignIn={handleSignIn}
+          onSignOut={handleSignOut}
+          onCloudSave={handleCloudSave}
+          onOpenConflicts={() => setIsSyncModalOpen(true)}
+          onCloudPull={handleCloudPull}
+          onDiscardLocal={handleDiscardLocalChanges}
+          onSwitchTrip={handleSwitchTrip}
+          onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
+          onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
+          onCreateNewTrip={handleCreateNewTrip}
+          onOpenExportModal={() => setIsExportOpen(true)}
+        />
       )}
 
       {!authUser ? (
@@ -1982,6 +2166,7 @@ export default function App() {
         />
       ) : isDriveMode ? (
         <DriveModeView
+          onToggleLiveGps={handleToggleLiveGps}
           trip={activeTrip}
           day={activeDay}
           schedule={schedule}
@@ -2092,6 +2277,7 @@ export default function App() {
                 onOpenGpsModal={(rowId, field) => setGpsModalState({ isOpen: true, rowId, field })}
                 onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
                 onApplyMapEtaSpeed={handleApplyMapEtaSpeed}
+                onRecalculateLegDistance={handleRecalculateLegDistance}
                 onInsertRow={handleAddRow}
               />
             )}

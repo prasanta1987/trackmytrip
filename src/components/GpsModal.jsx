@@ -87,7 +87,25 @@ export default function GpsModal({ row, field, onClose, onSave, onToast }) {
     )
   }
 
+  const parsedLat = parseFloat(latInput)
+  const parsedLng = parseFloat(lngInput)
+  const hasValidInputCoords =
+    String(latInput).trim() !== '' &&
+    String(lngInput).trim() !== '' &&
+    !Number.isNaN(parsedLat) &&
+    !Number.isNaN(parsedLng) &&
+    Math.abs(parsedLat) <= 90 &&
+    Math.abs(parsedLng) <= 180
+
   function handleOpenGoogleMapsPicker() {
+    if (hasValidInputCoords) {
+      window.open(
+        `https://www.google.com/maps/search/?api=1&query=${parsedLat},${parsedLng}`,
+        '_blank',
+        'noopener'
+      )
+      return
+    }
     const q = placeQuery.trim()
     const url = q
       ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`
@@ -153,6 +171,11 @@ export default function GpsModal({ row, field, onClose, onSave, onToast }) {
               <button
                 type="button"
                 onClick={handleOpenGoogleMapsPicker}
+                title={
+                  hasValidInputCoords
+                    ? `Open exact coordinates (${parsedLat}, ${parsedLng}) in Google Maps`
+                    : 'Search this place in Google Maps'
+                }
                 className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs transition shrink-0"
               >
                 Open GMaps ↗

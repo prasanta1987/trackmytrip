@@ -20,6 +20,7 @@ export function createBlankRow(idPrefix = 'r') {
     distance: '',
     speed: '',
     mapEtaMins: null,
+    osrmDistanceKm: null,
     plannedDurationMins: 0,
     customPlannedStart: '',
     actualStart: '',
@@ -234,6 +235,7 @@ export function normalizeTrip(trip) {
             fromLat: r.fromLat === undefined ? null : r.fromLat,
             fromLng: r.fromLng === undefined ? null : r.fromLng,
             mapEtaMins: r.mapEtaMins === undefined ? null : r.mapEtaMins,
+            osrmDistanceKm: r.osrmDistanceKm === undefined ? null : r.osrmDistanceKm,
             customPlannedStart: r.customPlannedStart === undefined ? '' : r.customPlannedStart,
           })),
         }))
@@ -257,6 +259,67 @@ export function normalizeTrip(trip) {
     activeDayId,
     days: normalizedDays,
   }
+}
+
+function normalizeOptionalNumber(val, emptyVal) {
+  if (val === '' || val === null || val === undefined) return emptyVal
+  const num = Number(val)
+  return Number.isNaN(num) ? String(val) : num
+}
+
+function canonicalizeRowForDiff(row) {
+  const base = {
+    id: String(row?.id || ''),
+    type: row?.type || 'drive',
+    customPlannedStart: row?.customPlannedStart || '',
+    actualStart: row?.actualStart || '',
+    actualReach: row?.actualReach || '',
+    startStampGps: row?.startStampGps || '',
+    reachStampGps: row?.reachStampGps || '',
+    lat: normalizeOptionalNumber(row?.lat, null),
+    lng: normalizeOptionalNumber(row?.lng, null),
+  }
+
+  if (base.type === 'drive') {
+    return {
+      ...base,
+      from: row?.from || '',
+      to: row?.to || '',
+      fromLat: normalizeOptionalNumber(row?.fromLat, null),
+      fromLng: normalizeOptionalNumber(row?.fromLng, null),
+      distance: normalizeOptionalNumber(row?.distance, ''),
+      speed: normalizeOptionalNumber(row?.speed, ''),
+      mapEtaMins: normalizeOptionalNumber(row?.mapEtaMins, null),
+      osrmDistanceKm: normalizeOptionalNumber(row?.osrmDistanceKm, null),
+    }
+  }
+
+  return {
+    ...base,
+    label: row?.label || '',
+    plannedDurationMins: normalizeOptionalNumber(row?.plannedDurationMins, 0),
+  }
+}
+
+/**
+ * Canonical content fingerprint for comparing a working trip against its synced baseline.
+ * Excludes volatile UI/sync fields (activeDayId, syncRev, updatedAt) so viewing days or
+ * committing sync metadata never causes false dirty diffs.
+ */
+export function getTripContentFingerprint(trip) {
+  if (!trip) return ''
+  const norm = normalizeTrip(trip)
+  return JSON.stringify({
+    id: String(norm.id || ''),
+    title: norm.title || 'My Road Trip',
+    days: (norm.days || []).map((d) => ({
+      id: String(d?.id || ''),
+      title: d?.title || '',
+      date: d?.date || '',
+      startTime: d?.startTime || '06:00',
+      rows: (d?.rows || []).map(canonicalizeRowForDiff),
+    })),
+  })
 }
 
 export function propagateDestinationToFollowingRows(rows, sourceRowIdx, placeName, lat, lng) {
@@ -476,7 +539,7 @@ function mergeRowData(localRow, remoteRow) {
     merged[field] = localRow[field] || remoteRow[field] || ''
   }
 
-  const numOrNullFields = ['fromLat', 'fromLng', 'lat', 'lng', 'mapEtaMins']
+  const numOrNullFields = ['fromLat', 'fromLng', 'lat', 'lng', 'mapEtaMins', 'osrmDistanceKm']
   for (const field of numOrNullFields) {
     merged[field] = localRow[field] ?? remoteRow[field] ?? null
   }

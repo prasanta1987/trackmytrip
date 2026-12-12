@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import {
+  computeHybridLegProgress,
   formatDurationHMM,
   formatMinsTo12H,
-  haversineMeters,
+  getEffectiveGeofenceRadius,
   parseTimeToMins,
 } from '../utils/timeSchedule'
 import {
@@ -31,6 +32,7 @@ export default function DriveModeView({
   unsavedCount,
   syncStatus,
   onExitDriveMode,
+  onToggleLiveGps,
   onSwitchDay,
   onToggleTheme,
   onCloudSave,
@@ -77,6 +79,10 @@ export default function DriveModeView({
 
   const rows = schedule.rows || []
   const activeIdx = (() => {
+    const pinnedPending = rows.findIndex(
+      (r) => parseTimeToMins(r.actualReach) === null && r.lat != null && r.lng != null
+    )
+    if (pinnedPending >= 0) return pinnedPending
     const startedPending = rows.findIndex(
       (r) => parseTimeToMins(r.actualStart) !== null && parseTimeToMins(r.actualReach) === null
     )
@@ -108,49 +114,24 @@ export default function DriveModeView({
     }
   }
 
-  // Distance & progress calculation
-  const plannedLegKm = activeRow && isDriveLeg ? Math.max(0, parseFloat(activeRow.distance) || 0) : 0
-  const coordLegKm =
-    activeRow?.fromLat != null &&
-    activeRow?.fromLng != null &&
-    activeRow?.lat != null &&
-    activeRow?.lng != null
-      ? haversineMeters(activeRow.fromLat, activeRow.fromLng, activeRow.lat, activeRow.lng) / 1000
-      : 0
-  const totalLegKm = plannedLegKm > 0 ? plannedLegKm : coordLegKm
+  // Hybrid progress: live OSRM when Dist matches OSRM's distance; otherwise air-distance scaled
+  const {
+    coveredKm: rawCoveredKm,
+    remainingKm: rawRemainingKm,
+    progressPct: rawProgressPct,
+    totalLegKm,
+    mode: progressMode,
+  } = computeHybridLegProgress(activeRow, gpsState.lastLat, gpsState.lastLng, liveRoadState)
 
-  let remainingKm = totalLegKm
-  let hasLiveDistance = false
-  if (
-    activeRow &&
-    gpsState.lastLat != null &&
-    gpsState.lastLng != null &&
-    activeRow.lat != null &&
-    activeRow.lng != null
-  ) {
-    const wpKey = `${activeRow.id}:${activeRow.lat},${activeRow.lng}`
-    if (liveRoadState?.wpKey === wpKey && liveRoadState?.distanceMeters != null) {
-      remainingKm = liveRoadState.distanceMeters / 1000
-      hasLiveDistance = true
-    } else {
-      remainingKm =
-        haversineMeters(gpsState.lastLat, gpsState.lastLng, activeRow.lat, activeRow.lng) / 1000
-      hasLiveDistance = true
-    }
-  }
+  const progressPct = isAllDone ? 100 : rawProgressPct
+  const remainingKm = isAllDone ? 0 : rawRemainingKm
+  const coveredKm = isAllDone ? totalLegKm : rawCoveredKm
 
-  let progressPct = 0
-  if (activeRow?.actualReach || isAllDone) {
-    progressPct = 100
-    remainingKm = 0
-  } else if (totalLegKm > 0 && hasLiveDistance) {
-    progressPct = Math.max(
-      0,
-      Math.min(98, Math.round(((totalLegKm - remainingKm) / totalLegKm) * 100))
-    )
-  }
-
-  const coveredKm = Math.max(0, totalLegKm - remainingKm)
+  // Effective geofence radius: min(120% of GPS accuracy, 50m) when accuracy is known
+  const effectiveGeofenceRadius = getEffectiveGeofenceRadius(
+    geofenceRadiusMeters,
+    gpsState.lastAccuracy
+  )
 
   // Speed, ETA, elapsed & variance stats
   const gpsRunning = Boolean(gpsState.isTracking || gpsState.isSimulating)
@@ -307,6 +288,21 @@ export default function DriveModeView({
               )}
             </div>
 
+            {onToggleLiveGps && (
+              <button
+                type="button"
+                onClick={onToggleLiveGps}
+                className={`${
+                  gpsState.isTracking
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                } active:scale-95 font-bold text-xs px-3 py-1.5 rounded-xl shadow-2xs transition flex items-center gap-1.5`}
+              >
+                <MapPinIcon className="w-3.5 h-3.5" />
+                <span>{gpsState.isTracking ? 'Stop GPS' : 'Start GPS'}</span>
+              </button>
+            )}
+
             {(gpsPermission === 'prompt' || gpsPermission === 'checking') && !gpsState.isTracking && (
               <button
                 type="button"
@@ -330,7 +326,14 @@ export default function DriveModeView({
             )}
 
             {/* Quick Geofence pill */}
-            <label className="hidden sm:flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-semibold cursor-pointer">
+            <label
+              title={
+                gpsState.lastAccuracy != null && gpsState.lastAccuracy > 0
+                  ? `Triggers arrival within min(120% of GPS accuracy, 50m) = ${effectiveGeofenceRadius}m`
+                  : `Triggers arrival within ${geofenceRadiusMeters}m (when GPS accuracy is unavailable)`
+              }
+              className="hidden sm:flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-semibold cursor-pointer"
+            >
               <input
                 type="checkbox"
                 checked={autoGeofence}
@@ -349,6 +352,11 @@ export default function DriveModeView({
                 <option value="500">500m</option>
                 <option value="1000">1km</option>
               </select>
+              {effectiveGeofenceRadius !== geofenceRadiusMeters && (
+                <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300">
+                  →{effectiveGeofenceRadius}m
+                </span>
+              )}
             </label>
 
             {unsavedCount > 0 && (
@@ -754,7 +762,14 @@ export default function DriveModeView({
                 <span className="text-xs font-semibold text-slate-400">km</span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
-                Air: {nextWaypointInfo.airDistText}
+                {progressMode === 'osrm' ? 'OSRM live' : 'Air-scaled'} • Air:{' '}
+                {nextWaypointInfo.airDistText}
+                {progressMode !== 'osrm' &&
+                  nextWaypointInfo.roadDistText &&
+                  nextWaypointInfo.roadDistText !== '-- km' &&
+                  nextWaypointInfo.roadDistText !== '...' && (
+                    <span> • OSM: {nextWaypointInfo.roadDistText}</span>
+                  )}
               </div>
             </div>
 

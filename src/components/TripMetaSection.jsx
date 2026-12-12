@@ -1,7 +1,7 @@
 import {
+  computeHybridLegProgress,
   formatDurationHMM,
   formatMinsTo12H,
-  haversineMeters,
   parseTimeToMins,
 } from '../utils/timeSchedule'
 import AddEventButtons from './AddEventButtons'
@@ -117,17 +117,12 @@ export default function TripMetaSection({
         nextPendingWp?.lat != null &&
         nextPendingWp?.lng != null
       ) {
-        const wpKey = `${nextPendingWp.id}:${nextPendingWp.lat},${nextPendingWp.lng}`
-        if (liveRoadState?.wpKey === wpKey && liveRoadState?.distanceMeters != null) {
-          remKm = liveRoadState.distanceMeters / 1000
-        } else {
-          remKm = haversineMeters(
-            gpsState.lastLat,
-            gpsState.lastLng,
-            nextPendingWp.lat,
-            nextPendingWp.lng
-          ) / 1000
-        }
+        remKm = computeHybridLegProgress(
+          activeRow,
+          gpsState.lastLat,
+          gpsState.lastLng,
+          liveRoadState
+        ).remainingKm
       }
 
       const gpsRunning = Boolean(gpsState?.isTracking || gpsState?.isSimulating)
