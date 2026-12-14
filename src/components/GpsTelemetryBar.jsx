@@ -1,16 +1,13 @@
-import { getEffectiveGeofenceRadius } from '../utils/timeSchedule'
 import { MapPinIcon } from './Icons'
 
 export default function GpsTelemetryBar({
   gpsState,
   gpsPermission,
   nextWaypointInfo,
-  autoGeofence,
   geofenceRadiusMeters,
   onToggleLiveGps,
   onRequestGpsPermission,
   onOpenGpsHelp,
-  onToggleAutoGeofence,
   onChangeGeofenceRadius,
   onToggleSimulatedDrive,
   onRefreshRoadDistance,
@@ -32,11 +29,6 @@ export default function GpsTelemetryBar({
 
   const speedLabel =
     gpsState.lastSpeedKmh !== null ? `${gpsState.lastSpeedKmh.toFixed(0)} km/h` : '-- km/h'
-
-  const effectiveGeofenceRadius = getEffectiveGeofenceRadius(
-    geofenceRadiusMeters,
-    gpsState.lastAccuracy
-  )
 
   return (
     <section className="bg-white/70 dark:bg-slate-800/65 backdrop-blur-md text-slate-800 dark:text-slate-100 border-b border-slate-200/80 dark:border-slate-700/80">
@@ -169,40 +161,25 @@ export default function GpsTelemetryBar({
               <span>{gpsState.isTracking ? 'Stop Live GPS' : 'Start Live GPS'}</span>
             </button>
 
-            <label
-              title={
-                gpsState.lastAccuracy != null && gpsState.lastAccuracy > 0
-                  ? `Triggers arrival within min(120% of GPS accuracy, 50m) = ${effectiveGeofenceRadius}m`
-                  : `Triggers arrival within ${geofenceRadiusMeters}m (when GPS accuracy is unavailable)`
-              }
-              className="flex items-center gap-2 bg-slate-50 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl cursor-pointer border border-slate-200 dark:border-slate-700 select-none transition"
+            <div
+              title={`Auto-geofence active: triggers arrival within ${geofenceRadiusMeters}m`}
+              className="flex items-center gap-2 bg-slate-50 hover:bg-white dark:bg-slate-900/70 dark:hover:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 select-none transition"
             >
-              <input
-                type="checkbox"
-                checked={autoGeofence}
-                onChange={(e) => onToggleAutoGeofence(e.target.checked)}
-                className="w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
-              />
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                Auto-Geofence
+                Geofence
               </span>
               <select
+                aria-label="Geofence radius"
                 value={String(geofenceRadiusMeters)}
-                onClick={(e) => e.stopPropagation()}
                 onChange={(e) => onChangeGeofenceRadius(e.target.value)}
-                className="bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono rounded-lg px-1.5 py-0.5 border border-slate-200 dark:border-slate-700"
+                className="bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono rounded-lg px-1.5 py-0.5 border border-slate-200 dark:border-slate-700 cursor-pointer"
               >
+                <option value="50">50m</option>
                 <option value="100">100m</option>
-                <option value="250">250m</option>
-                <option value="500">500m</option>
-                <option value="1000">1km</option>
+                <option value="200">200m</option>
               </select>
-              {effectiveGeofenceRadius !== geofenceRadiusMeters && (
-                <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300">
-                  →{effectiveGeofenceRadius}m
-                </span>
-              )}
-            </label>
+            </div>
 
             <button
               type="button"

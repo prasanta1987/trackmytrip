@@ -20,7 +20,6 @@ export function createBlankRow(idPrefix = 'r') {
     distance: '',
     speed: '',
     mapEtaMins: null,
-    osrmDistanceKm: null,
     plannedDurationMins: 0,
     customPlannedStart: '',
     actualStart: '',
@@ -235,7 +234,6 @@ export function normalizeTrip(trip) {
             fromLat: r.fromLat === undefined ? null : r.fromLat,
             fromLng: r.fromLng === undefined ? null : r.fromLng,
             mapEtaMins: r.mapEtaMins === undefined ? null : r.mapEtaMins,
-            osrmDistanceKm: r.osrmDistanceKm === undefined ? null : r.osrmDistanceKm,
             customPlannedStart: r.customPlannedStart === undefined ? '' : r.customPlannedStart,
           })),
         }))
@@ -290,7 +288,6 @@ function canonicalizeRowForDiff(row) {
       distance: normalizeOptionalNumber(row?.distance, ''),
       speed: normalizeOptionalNumber(row?.speed, ''),
       mapEtaMins: normalizeOptionalNumber(row?.mapEtaMins, null),
-      osrmDistanceKm: normalizeOptionalNumber(row?.osrmDistanceKm, null),
     }
   }
 
@@ -539,7 +536,7 @@ function mergeRowData(localRow, remoteRow) {
     merged[field] = localRow[field] || remoteRow[field] || ''
   }
 
-  const numOrNullFields = ['fromLat', 'fromLng', 'lat', 'lng', 'mapEtaMins', 'osrmDistanceKm']
+  const numOrNullFields = ['fromLat', 'fromLng', 'lat', 'lng', 'mapEtaMins']
   for (const field of numOrNullFields) {
     merged[field] = localRow[field] ?? remoteRow[field] ?? null
   }

@@ -1,6 +1,7 @@
 import {
-  computeHybridLegProgress,
+  computeAirScaledLegProgress,
   formatDurationHMM,
+  formatKmOrMeters,
   formatMinsTo12H,
   parseTimeToMins,
 } from '../utils/timeSchedule'
@@ -12,7 +13,6 @@ export default function TripMetaSection({
   day,
   schedule,
   gpsState,
-  liveRoadState,
   nextPendingWp,
   nowMins,
   viewMode,
@@ -117,11 +117,10 @@ export default function TripMetaSection({
         nextPendingWp?.lat != null &&
         nextPendingWp?.lng != null
       ) {
-        remKm = computeHybridLegProgress(
+        remKm = computeAirScaledLegProgress(
           activeRow,
           gpsState.lastLat,
-          gpsState.lastLng,
-          liveRoadState
+          gpsState.lastLng
         ).remainingKm
       }
 
@@ -134,19 +133,19 @@ export default function TripMetaSection({
         etaValueText = formatMinsTo12H(etaMins)
         etaBadgeText = `${Math.round(liveSpeed)} km/h`
         etaValueColorClass = 'text-teal-600 dark:text-teal-400'
-        etaSubSecondary = `${remKm.toFixed(1)} km left to ${destName}`
+        etaSubSecondary = `${formatKmOrMeters(remKm)} left to ${destName}`
       } else if (gpsRunning && liveSpeed != null && liveSpeed < 3) {
         etaAccentClass = 'border-t-amber-500'
         etaValueText = '0 km/h'
         etaBadgeText = 'Paused'
         etaValueColorClass = 'text-amber-600 dark:text-amber-400'
-        etaSubSecondary = `${remKm.toFixed(1)} km left • Move to calc`
+        etaSubSecondary = `${formatKmOrMeters(remKm)} left • Move to calc`
       } else if (plannedSpeed > 0 && remKm > 0) {
         const etaMins = Math.round(nowMins + (remKm / plannedSpeed) * 60)
         etaValueText = `~${formatMinsTo12H(etaMins)}`
         etaBadgeText = 'Est.'
         etaValueColorClass = 'text-teal-600 dark:text-teal-400'
-        etaSubSecondary = `@ ${Math.round(plannedSpeed)} km/h (${remKm.toFixed(1)} km)`
+        etaSubSecondary = `@ ${Math.round(plannedSpeed)} km/h (${formatKmOrMeters(remKm)})`
       } else {
         etaValueText = 'En Route'
         etaValueColorClass = 'text-teal-600 dark:text-teal-400'

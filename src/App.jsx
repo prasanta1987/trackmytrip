@@ -48,7 +48,6 @@ import {
   formatMinsTo12H,
   formatMinsTo24H,
   getCurrentTime24H,
-  getEffectiveGeofenceRadius,
   haversineMeters,
   parseTimeToMins,
 } from './utils/timeSchedule'
@@ -122,13 +121,19 @@ function getUserSyncKey(uid) {
   return `routepulse_sync_meta_v1_${uid}`
 }
 
+const ALLOWED_GEOFENCE_RADII = [50, 100, 200]
+
+function normalizeGeofenceRadius(val) {
+  const parsed = parseInt(val, 10)
+  return ALLOWED_GEOFENCE_RADII.includes(parsed) ? parsed : 50
+}
+
 function createEmptyAppState() {
   return {
     trips: [],
     activeTripId: null,
     viewMode: 'cards',
-    autoGeofence: true,
-    geofenceRadiusMeters: 250,
+    geofenceRadiusMeters: 50,
   }
 }
 
@@ -168,8 +173,7 @@ function loadUserAppState(uid) {
               ? parsed.activeTripId
               : trips[0]?.id || null,
           viewMode: parsed.viewMode || 'cards',
-          autoGeofence: parsed.autoGeofence !== undefined ? parsed.autoGeofence : true,
-          geofenceRadiusMeters: parsed.geofenceRadiusMeters || 250,
+          geofenceRadiusMeters: normalizeGeofenceRadius(parsed.geofenceRadiusMeters),
         }
       }
     }
@@ -760,13 +764,10 @@ export default function App() {
 
       refreshLiveRoadDistance(lat, lng, nextWp)
 
-      const effectiveRadiusMeters = getEffectiveGeofenceRadius(
-        curState.geofenceRadiusMeters,
-        accuracy
-      )
+      const effectiveRadiusMeters = normalizeGeofenceRadius(curState.geofenceRadiusMeters)
       const distMeters = haversineMeters(lat, lng, nextWp.lat, nextWp.lng)
 
-      if (curState.autoGeofence && distMeters <= effectiveRadiusMeters) {
+      if (distMeters <= effectiveRadiusMeters) {
         const wpName =
           nextWp.type === 'drive' ? nextWp.to || 'Destination' : nextWp.label || 'Stop'
         stampNow(nextWp.id, 'actualReach')
@@ -1092,7 +1093,6 @@ export default function App() {
         return {
           ...r,
           distance: result.km,
-          osrmDistanceKm: result.estimated ? null : result.km,
           mapEtaMins: result.etaMins,
           speed:
             r.speed !== '' && r.speed != null && Number(r.speed) > 0
@@ -2178,9 +2178,7 @@ export default function App() {
           schedule={schedule}
           gpsState={gpsState}
           gpsPermission={gpsPermission}
-          liveRoadState={liveRoadState}
           nextWaypointInfo={nextWaypointInfo}
-          autoGeofence={appState.autoGeofence}
           geofenceRadiusMeters={appState.geofenceRadiusMeters}
           nowMins={nowMins}
           theme={theme}
@@ -2192,16 +2190,10 @@ export default function App() {
           onCloudSave={handleCloudSave}
           onRequestGpsPermission={startLiveGpsTracking}
           onOpenGpsHelp={() => setIsGpsHelpOpen(true)}
-          onToggleAutoGeofence={(checked) => {
-            setAppState((prev) => ({ ...prev, autoGeofence: checked }))
-            if (checked && !gpsState.isTracking && !gpsState.isSimulating) {
-              startLiveGpsTracking()
-            }
-          }}
           onChangeGeofenceRadius={(val) =>
             setAppState((prev) => ({
               ...prev,
-              geofenceRadiusMeters: parseInt(val, 10) || 250,
+              geofenceRadiusMeters: normalizeGeofenceRadius(val),
             }))
           }
           onRefreshRoadDistance={() =>
@@ -2218,21 +2210,14 @@ export default function App() {
             gpsState={gpsState}
             gpsPermission={gpsPermission}
             nextWaypointInfo={nextWaypointInfo}
-            autoGeofence={appState.autoGeofence}
             geofenceRadiusMeters={appState.geofenceRadiusMeters}
             onToggleLiveGps={handleToggleLiveGps}
             onRequestGpsPermission={startLiveGpsTracking}
             onOpenGpsHelp={() => setIsGpsHelpOpen(true)}
-            onToggleAutoGeofence={(checked) => {
-              setAppState((prev) => ({ ...prev, autoGeofence: checked }))
-              if (checked && !gpsState.isTracking && !gpsState.isSimulating) {
-                startLiveGpsTracking()
-              }
-            }}
             onChangeGeofenceRadius={(val) =>
               setAppState((prev) => ({
                 ...prev,
-                geofenceRadiusMeters: parseInt(val, 10) || 250,
+                geofenceRadiusMeters: normalizeGeofenceRadius(val),
               }))
             }
             onToggleSimulatedDrive={handleToggleSimulatedDrive}
@@ -2249,7 +2234,6 @@ export default function App() {
               day={activeDay}
               schedule={schedule}
               gpsState={gpsState}
-              liveRoadState={liveRoadState}
               nextPendingWp={nextPendingWp}
               nowMins={nowMins}
               viewMode={appState.viewMode}

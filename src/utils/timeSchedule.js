@@ -67,11 +67,22 @@ export function haversineMeters(lat1, lon1, lat2, lon2) {
  * Compute effective geofence radius: min(round(accuracy * 1.2), 50) when live GPS
  * accuracy is known and positive; otherwise falls back to the configured base radius.
  */
-export function getEffectiveGeofenceRadius(baseRadiusMeters, accuracyMeters) {
-  if (accuracyMeters != null && accuracyMeters > 0) {
-    return Math.min(50, Math.round(accuracyMeters * 1.2))
+/**
+ * Format a distance given in km: values under 1 km render in meters (e.g. "500 m"),
+ * while values >= 1 km render with 1 decimal place (e.g. "9.0 km").
+ */
+export function formatKmOrMetersParts(km) {
+  const safeKm = Math.max(0, Number(km) || 0)
+  const meters = Math.round(safeKm * 1000)
+  if (meters < 1000) {
+    return { value: String(meters), unit: 'm', text: `${meters} m` }
   }
-  return baseRadiusMeters
+  const kmStr = (meters / 1000).toFixed(1)
+  return { value: kmStr, unit: 'km', text: `${kmStr} km` }
+}
+
+export function formatKmOrMeters(km) {
+  return formatKmOrMetersParts(km).text
 }
 
 /**
@@ -125,75 +136,6 @@ export function computeAirScaledLegProgress(row, lastLat, lastLng) {
     remainingKm,
     progressPct,
   }
-}
-
-/**
- * Returns true when a drive leg's current distance still matches the OSRM-calculated value
- * (i.e. the user accepted OSRM and did not manually override Dist).
- */
-export function isOsrmDistanceActive(row) {
-  if (!row || row.type !== 'drive') return false
-  if (
-    row.osrmDistanceKm === null ||
-    row.osrmDistanceKm === undefined ||
-    row.osrmDistanceKm === ''
-  ) {
-    return false
-  }
-  const distNum = Number(row.distance)
-  const osrmNum = Number(row.osrmDistanceKm)
-  return (
-    row.distance !== '' &&
-    row.distance != null &&
-    !Number.isNaN(distNum) &&
-    !Number.isNaN(osrmNum) &&
-    distNum > 0 &&
-    distNum === osrmNum
-  )
-}
-
-/**
- * Hybrid leg progress:
- * - If Dist matches OSRM's distance, use live OSRM road distance (with spike guard & offline air fallback).
- * - If Dist was manually changed (or OSRM wasn't used), scale progress proportionally from air distance.
- */
-export function computeHybridLegProgress(row, lastLat, lastLng, liveRoadState) {
-  const useOsrm = isOsrmDistanceActive(row)
-  const airResult = computeAirScaledLegProgress(row, lastLat, lastLng)
-
-  if (row?.actualReach) {
-    return { ...airResult, mode: useOsrm ? 'osrm' : 'air' }
-  }
-
-  if (useOsrm && lastLat != null && lastLng != null && row?.lat != null && row?.lng != null) {
-    const wpKey = `${row.id}:${row.lat},${row.lng}`
-    if (liveRoadState?.wpKey === wpKey && liveRoadState?.distanceMeters != null) {
-      const liveRoadKm = liveRoadState.distanceMeters / 1000
-      const plannedLegKm = Math.max(0, parseFloat(row.distance) || 0)
-
-      // Guard against mid-drive OSRM U-turn spikes (>25% above planned leg distance)
-      if (plannedLegKm <= 0 || liveRoadKm <= plannedLegKm * 1.25) {
-        const totalLegKm = plannedLegKm > 0 ? Math.max(plannedLegKm, liveRoadKm) : liveRoadKm
-        const remainingKm = liveRoadKm
-        const coveredKm = Math.max(0, totalLegKm - remainingKm)
-        const progressPct =
-          totalLegKm > 0
-            ? Math.max(0, Math.min(98, Math.round((coveredKm / totalLegKm) * 100)))
-            : 0
-        return {
-          totalLegKm,
-          coveredKm,
-          remainingKm,
-          progressPct,
-          mode: 'osrm',
-        }
-      }
-      return { ...airResult, mode: 'air-fallback' }
-    }
-    return { ...airResult, mode: 'air-fallback' }
-  }
-
-  return { ...airResult, mode: 'air' }
 }
 
 export function computeSchedule(day) {

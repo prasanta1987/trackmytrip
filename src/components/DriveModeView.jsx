@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
 import {
-  computeHybridLegProgress,
+  computeAirScaledLegProgress,
   formatDurationHMM,
+  formatKmOrMeters,
+  formatKmOrMetersParts,
   formatMinsTo12H,
-  getEffectiveGeofenceRadius,
   parseTimeToMins,
 } from '../utils/timeSchedule'
 import {
@@ -23,9 +24,7 @@ export default function DriveModeView({
   schedule,
   gpsState,
   gpsPermission,
-  liveRoadState,
   nextWaypointInfo,
-  autoGeofence,
   geofenceRadiusMeters,
   nowMins,
   theme,
@@ -38,7 +37,6 @@ export default function DriveModeView({
   onCloudSave,
   onRequestGpsPermission,
   onOpenGpsHelp,
-  onToggleAutoGeofence,
   onChangeGeofenceRadius,
   onRefreshRoadDistance,
   onStampNow,
@@ -110,24 +108,19 @@ export default function DriveModeView({
     }
   }
 
-  // Hybrid progress: live OSRM when Dist matches OSRM's distance; otherwise air-distance scaled
+  // Progress & remaining/covered km scaled proportionally by air distance against configured/OSRM distance
   const {
     coveredKm: rawCoveredKm,
     remainingKm: rawRemainingKm,
     progressPct: rawProgressPct,
     totalLegKm,
-    mode: progressMode,
-  } = computeHybridLegProgress(activeRow, gpsState.lastLat, gpsState.lastLng, liveRoadState)
+  } = computeAirScaledLegProgress(activeRow, gpsState.lastLat, gpsState.lastLng)
 
   const progressPct = isAllDone ? 100 : rawProgressPct
   const remainingKm = isAllDone ? 0 : rawRemainingKm
   const coveredKm = isAllDone ? totalLegKm : rawCoveredKm
-
-  // Effective geofence radius: min(120% of GPS accuracy, 50m) when accuracy is known
-  const effectiveGeofenceRadius = getEffectiveGeofenceRadius(
-    geofenceRadiusMeters,
-    gpsState.lastAccuracy
-  )
+  const remainingDisplay = formatKmOrMetersParts(remainingKm)
+  const coveredDisplay = formatKmOrMeters(coveredKm)
 
   // Speed, ETA, elapsed & variance stats
   const gpsRunning = Boolean(gpsState.isTracking || gpsState.isSimulating)
@@ -180,7 +173,7 @@ export default function DriveModeView({
       etaSub = `0 km/h • est. @ ${Math.round(plannedSpeed)} km/h`
     } else {
       etaDisplay = 'Paused'
-      etaSub = `${remainingKm.toFixed(1)} km left • 0 km/h`
+      etaSub = `${remainingDisplay.text} left • 0 km/h`
     }
   } else if (plannedSpeed > 0 && remainingKm > 0) {
     const minsLeft = (remainingKm / plannedSpeed) * 60
@@ -321,39 +314,24 @@ export default function DriveModeView({
               </button>
             )}
 
-            {/* Quick Geofence pill */}
-            <label
-              title={
-                gpsState.lastAccuracy != null && gpsState.lastAccuracy > 0
-                  ? `Triggers arrival within min(120% of GPS accuracy, 50m) = ${effectiveGeofenceRadius}m`
-                  : `Triggers arrival within ${geofenceRadiusMeters}m (when GPS accuracy is unavailable)`
-              }
-              className="hidden sm:flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-semibold cursor-pointer"
+            {/* Quick Geofence radius selector (always auto-active) */}
+            <div
+              title={`Auto-geofence active: triggers arrival within ${geofenceRadiusMeters}m`}
+              className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-semibold"
             >
-              <input
-                type="checkbox"
-                checked={autoGeofence}
-                onChange={(e) => onToggleAutoGeofence(e.target.checked)}
-                className="w-3.5 h-3.5 accent-teal-500 rounded"
-              />
-              <span>Geofence</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0" />
+              <span className="hidden sm:inline">Geofence</span>
               <select
+                aria-label="Geofence radius"
                 value={String(geofenceRadiusMeters)}
-                onClick={(e) => e.stopPropagation()}
                 onChange={(e) => onChangeGeofenceRadius(e.target.value)}
-                className="bg-slate-50 dark:bg-slate-800 text-teal-700 dark:text-teal-300 text-[11px] font-mono rounded-lg px-1 py-0.5 border border-slate-200 dark:border-slate-700"
+                className="bg-slate-50 dark:bg-slate-800 text-teal-700 dark:text-teal-300 text-[11px] font-mono rounded-lg px-1 py-0.5 border border-slate-200 dark:border-slate-700 cursor-pointer"
               >
+                <option value="50">50m</option>
                 <option value="100">100m</option>
-                <option value="250">250m</option>
-                <option value="500">500m</option>
-                <option value="1000">1km</option>
+                <option value="200">200m</option>
               </select>
-              {effectiveGeofenceRadius !== geofenceRadiusMeters && (
-                <span className="text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300">
-                  →{effectiveGeofenceRadius}m
-                </span>
-              )}
-            </label>
+            </div>
 
             {unsavedCount > 0 && (
               <button
@@ -515,7 +493,7 @@ export default function DriveModeView({
                         Remaining
                       </span>
                       <span className="text-sm font-extrabold text-teal-700 dark:text-teal-300">
-                        {remainingKm.toFixed(1)} km
+                        {remainingDisplay.text}
                       </span>
                     </div>
                     <div>
@@ -523,7 +501,7 @@ export default function DriveModeView({
                         Covered
                       </span>
                       <span className="text-sm font-extrabold text-slate-700 dark:text-slate-200">
-                        {coveredKm.toFixed(1)} km
+                        {coveredDisplay}
                       </span>
                     </div>
                   </div>
@@ -595,7 +573,7 @@ export default function DriveModeView({
                         Covered
                       </div>
                       <div className="text-xs sm:text-sm font-mono font-bold text-slate-700 dark:text-slate-200">
-                        {coveredKm.toFixed(1)} km
+                        {coveredDisplay}
                       </div>
                     </div>
 
@@ -614,7 +592,7 @@ export default function DriveModeView({
                         Remaining
                       </div>
                       <div className="text-xs sm:text-sm font-mono font-bold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1">
-                        <span>{remainingKm.toFixed(1)} km</span>
+                        <span>{remainingDisplay.text}</span>
                         {nextWaypointInfo.canRefreshRoad && (
                           <button
                             type="button"
@@ -754,14 +732,14 @@ export default function DriveModeView({
                 Distance Left
               </span>
               <div className="text-2xl sm:text-3xl font-black text-sky-600 dark:text-sky-400 tabular-nums mt-1">
-                {remainingKm.toFixed(1)}{' '}
-                <span className="text-xs font-semibold text-slate-400">km</span>
+                {remainingDisplay.value}{' '}
+                <span className="text-xs font-semibold text-slate-400">
+                  {remainingDisplay.unit}
+                </span>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-1">
-                {progressMode === 'osrm' ? 'OSRM live' : 'Air-scaled'} • Air:{' '}
-                {nextWaypointInfo.airDistText}
-                {progressMode !== 'osrm' &&
-                  nextWaypointInfo.roadDistText &&
+                Air: {nextWaypointInfo.airDistText}
+                {nextWaypointInfo.roadDistText &&
                   nextWaypointInfo.roadDistText !== '-- km' &&
                   nextWaypointInfo.roadDistText !== '...' && (
                     <span> • OSM: {nextWaypointInfo.roadDistText}</span>
