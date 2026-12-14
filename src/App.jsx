@@ -33,6 +33,7 @@ import {
   commitCloudTripChanges,
   fetchCloudTrips,
   signInWithGoogle,
+  signOutCloud,
 } from './services/cloudSync'
 import {
   buildGoogleMapsDayUrl,
@@ -1714,6 +1715,15 @@ export default function App() {
     }
   }
 
+  async function handleSignOut() {
+    try {
+      await signOutCloud()
+      showToast('Signed out from Firebase', 'info')
+    } catch (err) {
+      showToast(err?.message || 'Sign out failed', 'error')
+    }
+  }
+
   async function handleCloudSave() {
     if (!authUser) {
       await handleSignIn()
@@ -2113,6 +2123,7 @@ export default function App() {
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
           onGoHome={handleGoHome}
           onSignIn={handleSignIn}
+          onSignOut={handleSignOut}
           onCloudSave={handleCloudSave}
           onOpenConflicts={() => setIsSyncModalOpen(true)}
           onCloudPull={handleCloudPull}
@@ -2140,7 +2151,12 @@ export default function App() {
           onOpenConflicts={() => setIsSyncModalOpen(true)}
           onCloudPull={handleCloudPull}
           onDiscardLocal={handleDiscardLocalChanges}
-          onOpenImportModal={() => setIsExportOpen(true)}
+          onOpenImportModal={(targetTrip) => {
+            if (targetTrip?.id) {
+              setAppState((prev) => ({ ...prev, activeTripId: targetTrip.id }))
+            }
+            setIsExportOpen(true)
+          }}
         />
       ) : isDriveMode ? (
         <DriveModeView

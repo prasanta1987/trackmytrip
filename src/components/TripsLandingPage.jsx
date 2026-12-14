@@ -1,5 +1,13 @@
 import { computeSchedule } from '../utils/timeSchedule'
-import { CarIcon, CloudSaveIcon, PlusIcon, RefreshIcon, RouteIcon, SwapIcon } from './Icons'
+import {
+  CarIcon,
+  CloudSaveIcon,
+  PlusIcon,
+  RefreshIcon,
+  RouteIcon,
+  SwapIcon,
+  TrashIcon,
+} from './Icons'
 
 function summarizeTrip(trip) {
   const days = trip.days || []
@@ -90,14 +98,6 @@ export default function TripsLandingPage({
             >
               <PlusIcon className="w-4 h-4" />
               <span>Create New Trip</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenImportModal}
-              className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-semibold px-3.5 py-2.5 rounded-xl transition"
-            >
-              Import / Backup
             </button>
 
             {conflictTripIds.length > 0 ? (
@@ -216,13 +216,6 @@ export default function TripsLandingPage({
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               All Saved Trips ({trips.length})
             </h3>
-            <button
-              type="button"
-              onClick={onLoadSampleTrip}
-              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
-              + Add Sample Trip
-            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -302,6 +295,27 @@ export default function TripsLandingPage({
                     </button>
                     <button
                       type="button"
+                      onClick={() => onOpenImportModal(trip)}
+                      title="Import / Backup / Export this trip"
+                      aria-label={`Import or backup ${trip.title || 'trip'}`}
+                      className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-xl transition"
+                    >
+                      <svg
+                        className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                        />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onDuplicateAndReverseTrip(trip)}
                       title="Create reversed return trip"
                       className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 p-2 rounded-xl transition"
@@ -312,9 +326,10 @@ export default function TripsLandingPage({
                       type="button"
                       onClick={() => onDeleteTrip(trip)}
                       title="Delete trip"
-                      className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-900/70 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 px-2.5 py-2 rounded-xl text-xs font-bold transition"
+                      aria-label={`Delete ${trip.title || 'trip'}`}
+                      className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-900/70 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 p-2 rounded-xl transition"
                     >
-                      ✕
+                      <TrashIcon className="w-4 h-4" />
                     </button>
                   </div>
                 </article>

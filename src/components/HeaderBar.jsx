@@ -17,6 +17,7 @@ export default function HeaderBar({
   onToggleTheme,
   onGoHome,
   onSignIn,
+  onSignOut,
   onCloudSave,
   onOpenConflicts,
   onCloudPull,
@@ -163,6 +164,27 @@ export default function HeaderBar({
                   className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 rounded-xl border border-slate-200 dark:border-slate-700 transition disabled:opacity-60"
                 >
                   <RefreshIcon className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title={`Signed in as ${authUser.email || authUser.displayName || 'User'} — Click to sign out`}
+                  className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-700 hover:text-rose-700 dark:text-slate-200 dark:hover:text-rose-300 text-xs font-semibold px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
+                >
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt=""
+                      className="w-5 h-5 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
+                      {(authUser.displayName || authUser.email || 'U')[0].toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden xl:inline">Sign Out</span>
                 </button>
               </div>
             ) : (
