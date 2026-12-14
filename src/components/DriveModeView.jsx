@@ -16,6 +16,7 @@ import {
   MoonIcon,
   RouteIcon,
   SunIcon,
+  TopDownCarIcon,
 } from './Icons'
 
 export default function DriveModeView({
@@ -333,6 +334,19 @@ export default function DriveModeView({
               </select>
             </div>
 
+            {activeRow && (
+              <button
+                type="button"
+                onClick={() => onOpenLegInGoogleMaps(activeRow.id)}
+                title="Navigate current leg in Google Maps"
+                className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-300 dark:border-blue-500/35 active:scale-95 text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl transition flex items-center gap-1.5"
+              >
+                <RouteIcon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Navigate GMaps</span>
+                <span className="sm:hidden">GMaps</span>
+              </button>
+            )}
+
             {unsavedCount > 0 && (
               <button
                 type="button"
@@ -426,23 +440,23 @@ export default function DriveModeView({
                   ))}
 
                   <div
-                    className="absolute bottom-0 left-0 right-0 rounded-full bg-gradient-to-t from-indigo-500 via-teal-400 to-emerald-300 transition-all duration-700 ease-out shadow-[0_0_14px_rgba(20,184,166,0.65)]"
+                    className="absolute bottom-0 left-0 right-0 rounded-full bg-gradient-to-t from-indigo-600 via-blue-500 to-sky-400/90 transition-all duration-700 ease-out shadow-[0_0_12px_rgba(59,130,246,0.5)]"
                     style={{ height: `${progressPct}%` }}
                   />
 
-                  {/* Futuristic Moving Car Capsule */}
+                  {/* Moving Top-Down Car */}
                   <div
-                    className="absolute left-1/2 -translate-x-1/2 translate-y-1/2 transition-all duration-700 ease-out z-10"
+                    className="absolute left-1/2 -translate-x-1/2 translate-y-1/2 transition-all duration-700 ease-out z-10 pointer-events-none"
                     style={{ bottom: `${Math.max(4, Math.min(96, progressPct))}%` }}
                   >
                     <div
-                      className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${
+                      className={`transition-all ${
                         isAllDone || activeRow.actualReach
-                          ? 'bg-gradient-to-br from-emerald-400 to-teal-600 border-white text-white shadow-[0_0_24px_rgba(16,185,129,0.8)]'
-                          : 'bg-gradient-to-br from-teal-400 to-cyan-600 border-white dark:border-slate-950 text-white shadow-[0_0_24px_rgba(20,184,166,0.75)]'
-                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-400/30' : ''}`}
+                          ? 'text-emerald-500 dark:text-emerald-300 drop-shadow-[0_2px_6px_rgba(2,6,23,0.75)]'
+                          : 'text-teal-500 dark:text-teal-300 drop-shadow-[0_2px_6px_rgba(2,6,23,0.75)]'
+                      } ${gpsRunning && !activeRow.actualReach ? 'scale-110' : ''}`}
                     >
-                      <CarIcon className="w-6 h-6" />
+                      <TopDownCarIcon className="w-8 h-8" />
                     </div>
                   </div>
                 </div>
@@ -463,16 +477,28 @@ export default function DriveModeView({
                   <div className="text-xl font-black text-slate-900 dark:text-white leading-tight break-words mt-0.5">
                     {toLabel}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                    <span>Plan {formatMinsTo12H(activeRow.plannedReachMins)}</span>
-                    {actualReachMins !== null ? (
-                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                        • ✓ {formatMinsTo12H(actualReachMins)}
-                      </span>
-                    ) : (
-                      <span className="text-teal-700 dark:text-teal-300 font-bold">
-                        • ETA {etaDisplay}
-                      </span>
+                  <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                      <span>Plan {formatMinsTo12H(activeRow.plannedReachMins)}</span>
+                      {actualReachMins !== null ? (
+                        <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                          • ✓ {formatMinsTo12H(actualReachMins)}
+                        </span>
+                      ) : (
+                        <span className="text-teal-700 dark:text-teal-300 font-bold">
+                          • ETA {etaDisplay}
+                        </span>
+                      )}
+                    </div>
+                    {!activeRow.actualReach && (
+                      <button
+                        type="button"
+                        onClick={() => onStampNow(activeRow.id, 'actualReach')}
+                        className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0"
+                      >
+                        <FlagIcon className="w-3.5 h-3.5" />
+                        <span>{isDriveLeg ? 'Arrived Now' : 'Finish Break & Depart'}</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -518,12 +544,24 @@ export default function DriveModeView({
                   <div className="text-xl font-black text-slate-900 dark:text-white leading-tight break-words mt-0.5">
                     {fromLabel}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                    <span>Plan {formatMinsTo12H(activeRow.plannedStartMins)}</span>
-                    {actualStartMins !== null && (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                        • Act {formatMinsTo12H(actualStartMins)}
-                      </span>
+                  <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                      <span>Plan {formatMinsTo12H(activeRow.plannedStartMins)}</span>
+                      {actualStartMins !== null && (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                          • Act {formatMinsTo12H(actualStartMins)}
+                        </span>
+                      )}
+                    </div>
+                    {!activeRow.actualStart && (
+                      <button
+                        type="button"
+                        onClick={() => onStampNow(activeRow.id, 'actualStart')}
+                        className="bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 active:scale-95 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0"
+                      >
+                        <MapPinIcon className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Depart Now</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -553,6 +591,18 @@ export default function DriveModeView({
                       </span>
                     )}
                   </div>
+                  {!activeRow.actualStart && (
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => onStampNow(activeRow.id, 'actualStart')}
+                        className="bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 active:scale-95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
+                      >
+                        <MapPinIcon className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Depart Now</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* CENTER HUD CORE */}
@@ -633,6 +683,18 @@ export default function DriveModeView({
                       </span>
                     )}
                   </div>
+                  {!activeRow.actualReach && (
+                    <div className="mt-3 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onStampNow(activeRow.id, 'actualReach')}
+                        className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-sm transition inline-flex items-center gap-1.5"
+                      >
+                        <FlagIcon className="w-3.5 h-3.5" />
+                        <span>{isDriveLeg ? 'Arrived Now' : 'Finish Break & Depart'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -650,7 +712,7 @@ export default function DriveModeView({
 
                   {/* Animated Flowing Progress Beam */}
                   <div
-                    className="absolute top-0 bottom-0 left-0 rounded-full bg-gradient-to-r from-indigo-500 via-teal-400 to-emerald-400 hud-beam-x transition-all duration-700 ease-out shadow-[0_0_20px_rgba(20,184,166,0.7)]"
+                    className="absolute top-0 bottom-0 left-0 rounded-full bg-gradient-to-r from-indigo-600 via-blue-500 to-sky-400/90 hud-beam-x transition-all duration-700 ease-out shadow-[0_0_16px_rgba(59,130,246,0.5)]"
                     style={{ width: `${progressPct}%` }}
                   />
 
@@ -666,19 +728,19 @@ export default function DriveModeView({
                     }`}
                   />
 
-                  {/* Holographic Car Pod */}
+                  {/* Moving Top-Down Car */}
                   <div
-                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-700 ease-out z-10"
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-700 ease-out z-10 pointer-events-none"
                     style={{ left: `${Math.max(4, Math.min(96, progressPct))}%` }}
                   >
                     <div
-                      className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center transition-all ${
+                      className={`transition-all ${
                         isAllDone || activeRow.actualReach
-                          ? 'bg-gradient-to-br from-emerald-400 to-teal-600 border-white text-white shadow-[0_0_26px_rgba(16,185,129,0.85)]'
-                          : 'bg-gradient-to-br from-teal-400 to-cyan-600 border-white dark:border-slate-950 text-white shadow-[0_0_26px_rgba(20,184,166,0.8)]'
-                      } ${gpsRunning && !activeRow.actualReach ? 'ring-4 ring-teal-400/30' : ''}`}
+                          ? 'text-emerald-500 dark:text-emerald-300 drop-shadow-[0_2px_6px_rgba(2,6,23,0.75)]'
+                          : 'text-teal-500 dark:text-teal-300 drop-shadow-[0_2px_6px_rgba(2,6,23,0.75)]'
+                      } ${gpsRunning && !activeRow.actualReach ? 'scale-110' : ''}`}
                     >
-                      <CarIcon className="w-7 h-7" />
+                      <TopDownCarIcon className="w-10 h-10 rotate-90" />
                     </div>
                   </div>
                 </div>
@@ -833,38 +895,6 @@ export default function DriveModeView({
               </div>
             </section>
           )}
-
-          {/* TOUCH DRIVER CONTROLS FOOTER */}
-          <section className="bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl border border-slate-200/90 dark:border-white/10 rounded-3xl p-3 sm:p-4 shadow-sm flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-            {!activeRow.actualStart && (
-              <button
-                type="button"
-                onClick={() => onStampNow(activeRow.id, 'actualStart')}
-                className="bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl shadow-sm transition flex items-center gap-2"
-              >
-                <MapPinIcon className="w-4 h-4 text-emerald-400" />
-                <span>Depart Now</span>
-              </button>
-            )}
-            {!activeRow.actualReach && (
-              <button
-                type="button"
-                onClick={() => onStampNow(activeRow.id, 'actualReach')}
-                className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-95 text-white text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl shadow-sm transition flex items-center gap-2"
-              >
-                <FlagIcon className="w-4 h-4" />
-                <span>{isDriveLeg ? 'Arrived Now' : 'Finish Break & Depart'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onOpenLegInGoogleMaps(activeRow.id)}
-              className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-300 dark:border-blue-500/30 active:scale-95 text-xs sm:text-sm font-bold px-4.5 py-3 rounded-2xl transition flex items-center gap-2"
-            >
-              <RouteIcon className="w-4 h-4" />
-              <span>Navigate GMaps</span>
-            </button>
-          </section>
         </main>
       )}
     </div>

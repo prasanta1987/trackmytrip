@@ -10,6 +10,77 @@ export function CarIcon({ className = 'w-4 h-4' }) {
   )
 }
 
+export function TopDownCarIcon({ className = 'w-6 h-6' }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none">
+      {/* Subtle tapered headlight glow */}
+      <path d="M8.6 3L7.5 0.6h9L15.4 3H8.6z" fill="#fef08a" opacity="0.22" />
+      {/* Side mirrors with contrast outline */}
+      <rect
+        x="4.5"
+        y="8"
+        width="2.1"
+        height="1.7"
+        rx="0.7"
+        fill="currentColor"
+        stroke="#020617"
+        strokeWidth="0.8"
+      />
+      <rect
+        x="17.4"
+        y="8"
+        width="2.1"
+        height="1.7"
+        rx="0.7"
+        fill="currentColor"
+        stroke="#020617"
+        strokeWidth="0.8"
+      />
+      {/* Car body with dark outline so it separates cleanly from the track */}
+      <rect
+        x="6.5"
+        y="2.6"
+        width="11"
+        height="18.8"
+        rx="4"
+        fill="currentColor"
+        stroke="#020617"
+        strokeWidth="1.2"
+      />
+      {/* Front windshield */}
+      <path
+        d="M8.3 6.8c0-.9.8-1.5 1.8-1.5h3.8c1 0 1.8.6 1.8 1.5l.6 2.1H7.7l.6-2.1z"
+        fill="#0f172a"
+        opacity="0.85"
+      />
+      {/* Cabin roof */}
+      <rect
+        x="8.7"
+        y="9.5"
+        width="6.6"
+        height="5.2"
+        rx="1.5"
+        fill="currentColor"
+        stroke="#0f172a"
+        strokeOpacity="0.4"
+        strokeWidth="0.8"
+      />
+      {/* Rear windshield */}
+      <path
+        d="M8.2 15.4h7.6l-.5 2c-.2.7-.8 1.2-1.6 1.2h-3.4c-.8 0-1.4-.5-1.6-1.2l-.5-2z"
+        fill="#0f172a"
+        opacity="0.85"
+      />
+      {/* Headlights */}
+      <rect x="8" y="3" width="2.2" height="1.1" rx="0.5" fill="#fef08a" />
+      <rect x="13.8" y="3" width="2.2" height="1.1" rx="0.5" fill="#fef08a" />
+      {/* Taillights */}
+      <rect x="8.2" y="19.9" width="2.1" height="1" rx="0.5" fill="#fb7185" />
+      <rect x="13.7" y="19.9" width="2.1" height="1" rx="0.5" fill="#fb7185" />
+    </svg>
+  )
+}
+
 export function CoffeeIcon({ className = 'w-4 h-4' }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24">
