@@ -6,7 +6,7 @@ import {
   parseTimeToMins,
 } from '../utils/timeSchedule'
 import AddEventButtons from './AddEventButtons'
-import { CarIcon, PlusIcon, RouteIcon, SwapIcon } from './Icons'
+import { CarIcon, PlusIcon, RouteIcon } from './Icons'
 
 export default function TripMetaSection({
   trip,
@@ -16,6 +16,7 @@ export default function TripMetaSection({
   nextPendingWp,
   nowMins,
   viewMode,
+  hasGmapsKey,
   onSwitchDay,
   onAddNewDay,
   onDeleteActiveDay,
@@ -23,8 +24,9 @@ export default function TripMetaSection({
   onUpdateDayMeta,
   onSetViewMode,
   onOpenFullDayInGoogleMaps,
+  onOpenExportModal,
+  onOpenGmapsSettings,
   onAddRow,
-  onDuplicateAndReverseTrip,
 }) {
   const stampedStarts = schedule.rows
     .map((r) => parseTimeToMins(r.actualStart))
@@ -35,7 +37,6 @@ export default function TripMetaSection({
   let actualProgressText = 'No timestamps yet'
   let varianceText = 'Pending'
   let varianceColorClass = 'text-slate-400 dark:text-slate-500'
-  let varianceAccent = 'border-t-slate-300 dark:border-t-slate-600'
   let varianceSubText = 'Start driving to track'
 
   if (stampedStarts.length > 0 && stampedReaches.length > 0) {
@@ -44,21 +45,18 @@ export default function TripMetaSection({
     const lastReach = parseTimeToMins(lastRow.actualReach)
     const elapsed = lastReach >= firstStart ? lastReach - firstStart : 1440 - firstStart + lastReach
     actualElapsedText = formatDurationHMM(elapsed)
-    actualProgressText = `Last stamp: ${formatMinsTo12H(lastReach)}`
+    actualProgressText = `Last: ${formatMinsTo12H(lastReach)}`
 
     const diff = lastReach - lastRow.plannedReachMins
     if (Math.abs(diff) <= 2) {
       varianceText = 'On Time'
       varianceColorClass = 'text-emerald-600 dark:text-emerald-400'
-      varianceAccent = 'border-t-emerald-500'
     } else if (diff > 0) {
       varianceText = `+${formatDurationHMM(diff)} behind`
       varianceColorClass = 'text-amber-600 dark:text-amber-400'
-      varianceAccent = 'border-t-amber-500'
     } else {
       varianceText = `${formatDurationHMM(Math.abs(diff))} ahead`
       varianceColorClass = 'text-emerald-600 dark:text-emerald-400'
-      varianceAccent = 'border-t-emerald-500'
     }
     varianceSubText = 'At last completed stop'
   }
@@ -66,11 +64,11 @@ export default function TripMetaSection({
   // Live ETA KPI (Actual Start -> speed-based arrival prediction until geofence/arrival stamp)
   const startedRows = schedule.rows.filter((r) => parseTimeToMins(r.actualStart) !== null)
   const activeStartedRows = startedRows.filter((r) => parseTimeToMins(r.actualReach) === null)
+  const hasTripActivity = startedRows.length > 0 || stampedReaches.length > 0
 
   let etaTitle = 'Live Arrival ETA'
   let etaValueText = '--:--'
   let etaBadgeText = ''
-  let etaAccentClass = 'border-t-slate-300 dark:border-t-slate-600'
   let etaValueColorClass = 'text-slate-400 dark:text-slate-500'
   let etaSubPrimary = 'Set "Actual Start" to track'
   let etaSubSecondary = ''
@@ -88,7 +86,6 @@ export default function TripMetaSection({
     etaTitle = 'Actual Arrival'
     etaValueText = reachMins !== null ? formatMinsTo12H(reachMins) : 'Reached'
     etaBadgeText = 'Reached'
-    etaAccentClass = 'border-t-emerald-500'
     etaValueColorClass = 'text-emerald-600 dark:text-emerald-400'
     etaSubPrimary = `Started ${formatMinsTo12H(firstStartMins)}`
     etaSubSecondary = `Arrived at ${destName}`
@@ -99,7 +96,6 @@ export default function TripMetaSection({
     const destName =
       activeRow.type === 'drive' ? activeRow.to || 'Destination' : activeRow.label || 'Stop'
 
-    etaAccentClass = 'border-t-teal-500'
     etaSubPrimary = `Started ${formatMinsTo12H(firstStartMins)}`
 
     if (activeRow.type !== 'drive') {
@@ -135,7 +131,6 @@ export default function TripMetaSection({
         etaValueColorClass = 'text-teal-600 dark:text-teal-400'
         etaSubSecondary = `${formatKmOrMeters(remKm)} left to ${destName}`
       } else if (gpsRunning && liveSpeed != null && liveSpeed < 3) {
-        etaAccentClass = 'border-t-amber-500'
         etaValueText = '0 km/h'
         etaBadgeText = 'Paused'
         etaValueColorClass = 'text-amber-600 dark:text-amber-400'
@@ -154,8 +149,110 @@ export default function TripMetaSection({
     }
   }
 
+  const totalDistText =
+    schedule.totalDist > 0 && schedule.totalDist < 1
+      ? formatKmOrMeters(schedule.totalDist)
+      : `${Number.isInteger(schedule.totalDist) ? schedule.totalDist : schedule.totalDist.toFixed(1)} km`
+
   return (
     <>
+      {/* Compact Grouped Summary Strip (placed above Day Tabs) */}
+      <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs overflow-hidden">
+        <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-700/70">
+          <div className="px-3 sm:px-4 py-2.5">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+              Total Dist
+            </span>
+            <div className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5 leading-tight">
+              {totalDistText}
+            </div>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {schedule.driveCount} drive leg{schedule.driveCount === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="px-3 sm:px-4 py-2.5">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+              Planned Total
+            </span>
+            <div className="text-base sm:text-xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5 leading-tight">
+              {formatDurationHMM(schedule.totalPlannedMins)}
+            </div>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              Drive {formatDurationHMM(schedule.totalDriveMins)} + Stop{' '}
+              {formatDurationHMM(schedule.totalStopMins)}
+            </span>
+          </div>
+
+          <div className="px-3 sm:px-4 py-2.5">
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+              Planned Arrival
+            </span>
+            <div className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5 leading-tight">
+              {formatMinsTo12H(schedule.endMins)}
+            </div>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              From {formatMinsTo12H(schedule.startMins)}
+            </span>
+          </div>
+        </div>
+
+        {hasTripActivity && (
+          <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-700/70 border-t border-slate-200/80 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-900/40">
+            <div className="px-3 sm:px-4 py-2">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Actual Elapsed
+              </span>
+              <div className="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5 leading-tight">
+                {actualElapsedText}
+              </div>
+              <span className="block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {actualProgressText}
+              </span>
+            </div>
+
+            <div className="px-3 sm:px-4 py-2">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                Variance
+              </span>
+              <div className={`text-sm sm:text-base font-extrabold tabular-nums mt-0.5 leading-tight ${varianceColorClass}`}>
+                {varianceText}
+              </div>
+              <span className="block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {varianceSubText}
+              </span>
+            </div>
+
+            <div className="px-3 sm:px-4 py-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                  {etaTitle}
+                </span>
+                {etaBadgeText && (
+                  <span
+                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                      etaBadgeText === 'Reached'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                        : etaBadgeText === 'Paused'
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                          : 'bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+                    }`}
+                  >
+                    {etaBadgeText}
+                  </span>
+                )}
+              </div>
+              <div className={`text-sm sm:text-base font-extrabold tabular-nums mt-0.5 leading-tight ${etaValueColorClass}`}>
+                {etaValueText}
+              </div>
+              <span className="block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {etaSubSecondary || etaSubPrimary}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Multi-Day Tabs Bar */}
       <div className="flex items-center justify-between gap-2 bg-white/90 dark:bg-slate-800/80 backdrop-blur-md p-2 rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs overflow-x-auto">
         <div className="flex items-center gap-1.5 flex-nowrap">
@@ -251,114 +348,72 @@ export default function TripMetaSection({
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
-        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-sky-500 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Total Distance
-          </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-            {schedule.totalDist} <span className="text-sm font-semibold text-slate-400">km</span>
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {schedule.driveCount} drive leg{schedule.driveCount === 1 ? '' : 's'}
-          </span>
-        </div>
+        {/* Utility Actions: Full Route, Sheet/Backup, GMaps */}
+        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/70 grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2">
+          <button
+            type="button"
+            onClick={onOpenFullDayInGoogleMaps}
+            title="Open all stops of this day as a multi-stop route in Google Maps"
+            className="bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
+          >
+            <RouteIcon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Full Route</span>
+          </button>
 
-        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-indigo-500 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Planned Total
-          </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
-            {formatDurationHMM(schedule.totalPlannedMins)}
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Drive {formatDurationHMM(schedule.totalDriveMins)} + Stop{' '}
-            {formatDurationHMM(schedule.totalStopMins)}
-          </span>
-        </div>
+          <button
+            type="button"
+            onClick={onOpenExportModal}
+            title="Export or Import CSV / JSON"
+            className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5"
+          >
+            <svg
+              className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+              />
+            </svg>
+            <span className="truncate sm:hidden">Sheet</span>
+            <span className="hidden sm:inline">Sheet / Backup</span>
+          </button>
 
-        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-violet-500 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Planned Arrival
-          </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-            {formatMinsTo12H(schedule.endMins)}
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            From {formatMinsTo12H(schedule.startMins)}
-          </span>
-        </div>
-
-        <div className="bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 border-t-emerald-500 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Actual Elapsed
-          </span>
-          <div className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
-            {actualElapsedText}
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">{actualProgressText}</span>
-        </div>
-
-        <div
-          className={`bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${varianceAccent} shadow-xs`}
-        >
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Schedule Variance
-          </span>
-          <div className={`text-xl sm:text-2xl font-extrabold tabular-nums mt-0.5 ${varianceColorClass}`}>
-            {varianceText}
-          </div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">{varianceSubText}</span>
-        </div>
-
-        <div
-          className={`bg-white/95 dark:bg-slate-800/80 backdrop-blur-md rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-700/70 border-t-2 ${etaAccentClass} shadow-xs`}
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
-              {etaTitle}
-            </span>
-            {etaBadgeText && (
-              <span
-                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
-                  etaBadgeText === 'Reached'
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
-                    : etaBadgeText === 'Paused'
-                      ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
-                      : 'bg-teal-50 text-teal-700 border border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
-                }`}
-              >
-                {etaBadgeText}
-              </span>
-            )}
-          </div>
-          <div className={`text-xl sm:text-2xl font-extrabold tabular-nums mt-0.5 ${etaValueColorClass}`}>
-            {etaValueText}
-          </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
-            <div className="truncate">{etaSubPrimary}</div>
-            {etaSubSecondary && <div className="truncate text-[11px]">{etaSubSecondary}</div>}
-          </div>
+          <button
+            type="button"
+            onClick={onOpenGmapsSettings}
+            title="Configure Optional Google Maps API Key"
+            className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-900 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center justify-center gap-1.5"
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+              }`}
+            />
+            <span>GMaps</span>
+          </button>
         </div>
       </div>
 
       {/* Action Bar: View Toggle + Add Leg/Stop Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white/95 dark:bg-slate-800/80 backdrop-blur-md p-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs">
-        <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-900/70 p-1 border border-slate-200 dark:border-slate-700">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 bg-white/95 dark:bg-slate-800/80 backdrop-blur-md p-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-700/70 shadow-xs">
+        <div className="grid grid-cols-3 lg:inline-flex w-full lg:w-auto rounded-xl bg-slate-100 dark:bg-slate-900/70 p-1 border border-slate-200 dark:border-slate-700 gap-1">
           <button
             type="button"
             onClick={() => onSetViewMode('cards')}
-            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
+            className={`px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 ${
               viewMode === 'cards'
                 ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             <svg
-              className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
+              className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
@@ -370,19 +425,20 @@ export default function TripMetaSection({
                 d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
               />
             </svg>
-            <span>Mobile Cards</span>
+            <span className="sm:hidden">Cards</span>
+            <span className="hidden sm:inline">Mobile Cards</span>
           </button>
           <button
             type="button"
             onClick={() => onSetViewMode('sheet')}
-            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
+            className={`px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 ${
               viewMode === 'sheet'
                 ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             <svg
-              className="w-4 h-4 text-indigo-600 dark:text-indigo-400"
+              className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0"
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
@@ -394,46 +450,30 @@ export default function TripMetaSection({
                 d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
               />
             </svg>
-            <span>Spreadsheet View</span>
+            <span className="sm:hidden">Sheet</span>
+            <span className="hidden sm:inline">Spreadsheet View</span>
           </button>
           <button
             type="button"
             onClick={() => onSetViewMode('drive')}
-            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
+            className={`px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 ${
               viewMode === 'drive'
                 ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-600 dark:text-white'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             <CarIcon
-              className={`w-4 h-4 ${
+              className={`w-4 h-4 shrink-0 ${
                 viewMode === 'drive' ? 'text-white' : 'text-teal-600 dark:text-teal-400'
               }`}
             />
-            <span>Drive Mode</span>
+            <span className="sm:hidden">Drive</span>
+            <span className="hidden sm:inline">Drive Mode</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={onOpenFullDayInGoogleMaps}
-            title="Open all stops of this day as a multi-stop route in Google Maps"
-            className="bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5"
-          >
-            <RouteIcon className="w-3.5 h-3.5" />
-            <span>Open Full Route</span>
-          </button>
+        <div className="w-full lg:w-auto">
           <AddEventButtons onAddRow={onAddRow} />
-          <button
-            type="button"
-            onClick={onDuplicateAndReverseTrip}
-            title="Duplicate this trip and reverse From/To order for your return journey"
-            className="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-slate-700/80 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-600 text-xs font-semibold px-2.5 py-2 rounded-xl transition flex items-center gap-1.5"
-          >
-            <SwapIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>Reverse Return</span>
-          </button>
         </div>
       </div>
     </>

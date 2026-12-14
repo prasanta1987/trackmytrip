@@ -80,22 +80,22 @@ export default function AddEventButtons({ onAddRow, variant = 'compact' }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
       <button
         type="button"
         onClick={() => onAddRow('drive')}
-        className="px-3 py-2 text-xs bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5"
+        className="px-3 py-2 text-xs bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
       >
-        <CarIcon className="w-3.5 h-3.5" />
+        <CarIcon className="w-3.5 h-3.5 shrink-0" />
         <span>+ Drive Leg</span>
       </button>
       <button
         type="button"
         onClick={() => onAddRow('stop')}
-        className="px-3 py-2 text-xs bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold rounded-xl shadow-xs transition flex items-center gap-1.5"
+        className="px-3 py-2 text-xs bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
       >
-        <CoffeeIcon className="w-3.5 h-3.5" />
-        <span>+ Break / Sightseeing</span>
+        <CoffeeIcon className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">+ Break / Sightseeing</span>
       </button>
     </div>
   )

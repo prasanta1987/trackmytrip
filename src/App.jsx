@@ -10,7 +10,6 @@ import {
 } from './components/AppModals'
 import DriveModeView from './components/DriveModeView'
 import GpsModal from './components/GpsModal'
-import GpsTelemetryBar from './components/GpsTelemetryBar'
 import HeaderBar from './components/HeaderBar'
 import MobileCardsView from './components/MobileCardsView'
 import PwaInstallPrompt from './components/PwaInstallPrompt'
@@ -34,7 +33,6 @@ import {
   commitCloudTripChanges,
   fetchCloudTrips,
   signInWithGoogle,
-  signOutCloud,
 } from './services/cloudSync'
 import {
   buildGoogleMapsDayUrl,
@@ -1130,16 +1128,6 @@ export default function App() {
     await calculateOsrmLegDistance(rowId, row.fromLat, row.fromLng, row.lat, row.lng)
   }
 
-  function handleSwitchTrip(tripId) {
-    stopSimulatedDrive()
-    enteredDriveByPushRef.current = false
-    const nextMode = appStateRef.current.viewMode === 'drive' ? 'cards' : appStateRef.current.viewMode
-    setAppState((prev) => ({ ...prev, activeTripId: tripId, viewMode: nextMode }))
-    if (pageView === 'editor') {
-      syncBrowserUrl('editor', tripId, nextMode, { replace: false })
-    }
-  }
-
   function handleOpenTrip(tripId) {
     stopSimulatedDrive()
     enteredDriveByPushRef.current = false
@@ -1171,6 +1159,7 @@ export default function App() {
   }
 
   function handleExitDriveMode() {
+    stopSimulatedDrive()
     if (enteredDriveByPushRef.current && typeof window !== 'undefined' && window.history) {
       enteredDriveByPushRef.current = false
       window.history.back()
@@ -1725,15 +1714,6 @@ export default function App() {
     }
   }
 
-  async function handleSignOut() {
-    try {
-      await signOutCloud()
-      showToast('Signed out from Firebase', 'info')
-    } catch (err) {
-      showToast(err?.message || 'Sign out failed', 'error')
-    }
-  }
-
   async function handleCloudSave() {
     if (!authUser) {
       await handleSignIn()
@@ -2117,9 +2097,6 @@ export default function App() {
 
       {!isDriveMode && (
         <HeaderBar
-          trips={appState.trips}
-          activeTripId={appState.activeTripId}
-          hasGmapsKey={Boolean(gmapsApiKey)}
           theme={theme}
           authUser={authUser}
           authLoading={authLoading}
@@ -2136,16 +2113,11 @@ export default function App() {
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
           onGoHome={handleGoHome}
           onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
           onCloudSave={handleCloudSave}
           onOpenConflicts={() => setIsSyncModalOpen(true)}
           onCloudPull={handleCloudPull}
           onDiscardLocal={handleDiscardLocalChanges}
-          onSwitchTrip={handleSwitchTrip}
           onOpenTripLibrary={() => setIsTripLibraryOpen(true)}
-          onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
-          onCreateNewTrip={handleCreateNewTrip}
-          onOpenExportModal={() => setIsExportOpen(true)}
         />
       )}
 
@@ -2203,31 +2175,10 @@ export default function App() {
           }
           onStampNow={stampNow}
           onOpenLegInGoogleMaps={handleOpenLegInGoogleMaps}
+          onToggleSimulatedDrive={handleToggleSimulatedDrive}
         />
       ) : (
         <>
-          <GpsTelemetryBar
-            gpsState={gpsState}
-            gpsPermission={gpsPermission}
-            nextWaypointInfo={nextWaypointInfo}
-            geofenceRadiusMeters={appState.geofenceRadiusMeters}
-            onToggleLiveGps={handleToggleLiveGps}
-            onRequestGpsPermission={startLiveGpsTracking}
-            onOpenGpsHelp={() => setIsGpsHelpOpen(true)}
-            onChangeGeofenceRadius={(val) =>
-              setAppState((prev) => ({
-                ...prev,
-                geofenceRadiusMeters: normalizeGeofenceRadius(val),
-              }))
-            }
-            onToggleSimulatedDrive={handleToggleSimulatedDrive}
-            onRefreshRoadDistance={() =>
-              refreshLiveRoadDistance(gpsState.lastLat, gpsState.lastLng, nextPendingWp, {
-                force: true,
-              })
-            }
-          />
-
           <main className="max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
             <TripMetaSection
               trip={activeTrip}
@@ -2237,6 +2188,7 @@ export default function App() {
               nextPendingWp={nextPendingWp}
               nowMins={nowMins}
               viewMode={appState.viewMode}
+              hasGmapsKey={Boolean(gmapsApiKey)}
               onSwitchDay={handleSwitchDay}
               onAddNewDay={handleAddNewDay}
               onDeleteActiveDay={handleDeleteActiveDay}
@@ -2244,8 +2196,9 @@ export default function App() {
               onUpdateDayMeta={handleUpdateDayMeta}
               onSetViewMode={handleSetViewMode}
               onOpenFullDayInGoogleMaps={handleOpenFullDayInGoogleMaps}
+              onOpenExportModal={() => setIsExportOpen(true)}
+              onOpenGmapsSettings={() => setIsGmapsSettingsOpen(true)}
               onAddRow={handleAddRow}
-              onDuplicateAndReverseTrip={() => handleDuplicateAndReverseTrip(activeTrip)}
             />
 
             {appState.viewMode === 'sheet' ? (

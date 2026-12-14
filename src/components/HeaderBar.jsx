@@ -1,9 +1,6 @@
-import { CloudSaveIcon, InstallIcon, MoonIcon, PlusIcon, RefreshIcon, SunIcon } from './Icons'
+import { CloudSaveIcon, InstallIcon, MoonIcon, RefreshIcon, SunIcon } from './Icons'
 
 export default function HeaderBar({
-  trips,
-  activeTripId,
-  hasGmapsKey,
   theme,
   authUser,
   authLoading,
@@ -20,16 +17,11 @@ export default function HeaderBar({
   onToggleTheme,
   onGoHome,
   onSignIn,
-  onSignOut,
   onCloudSave,
   onOpenConflicts,
   onCloudPull,
   onDiscardLocal,
-  onSwitchTrip,
   onOpenTripLibrary,
-  onOpenGmapsSettings,
-  onCreateNewTrip,
-  onOpenExportModal,
 }) {
   const isSaving = syncStatus === 'saving'
   const isLoading = syncStatus === 'loading'
@@ -85,21 +77,6 @@ export default function HeaderBar({
                   ← All Trips
                 </button>
 
-                {trips.length > 0 && (
-                  <select
-                    value={activeTripId || ''}
-                    onChange={(e) => onSwitchTrip(e.target.value)}
-                    aria-label="Select Saved Trip"
-                    className="bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 max-w-[140px] sm:max-w-[200px] truncate"
-                  >
-                    {trips.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
                 <button
                   type="button"
                   onClick={onOpenTripLibrary}
@@ -121,54 +98,7 @@ export default function HeaderBar({
                   </svg>
                   <span>Trips</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={onCreateNewTrip}
-                  title="Start a Blank Road Trip"
-                  className="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-2.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1"
-                >
-                  <PlusIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">New Trip</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenExportModal}
-                  title="Export or Import CSV / JSON"
-                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-                >
-                  <svg
-                    className="w-4 h-4 text-emerald-600 dark:text-emerald-400"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                    />
-                  </svg>
-                  <span className="hidden lg:inline">Sheet / Backup</span>
-                  <span className="lg:hidden">Sheet</span>
-                </button>
               </>
-            )}
-
-            {authUser && (
-              <button
-                type="button"
-                onClick={onOpenGmapsSettings}
-                title="Configure Optional Google Maps API Key"
-                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-200 text-xs font-semibold px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${hasGmapsKey ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`}
-                />
-                <span className="hidden md:inline">GMaps</span>
-              </button>
             )}
 
             {authUser ? (
@@ -233,27 +163,6 @@ export default function HeaderBar({
                   className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 p-2 rounded-xl border border-slate-200 dark:border-slate-700 transition disabled:opacity-60"
                 >
                   <RefreshIcon className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  title={`Signed in as ${authUser.email || authUser.displayName || 'User'} — Click to sign out`}
-                  className="bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-700 hover:text-rose-700 dark:text-slate-200 dark:hover:text-rose-300 text-xs font-semibold px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5"
-                >
-                  {authUser.photoURL ? (
-                    <img
-                      src={authUser.photoURL}
-                      alt=""
-                      className="w-5 h-5 rounded-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">
-                      {(authUser.displayName || authUser.email || 'U')[0].toUpperCase()}
-                    </span>
-                  )}
-                  <span className="hidden xl:inline">Sign Out</span>
                 </button>
               </div>
             ) : (
