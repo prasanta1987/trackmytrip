@@ -485,16 +485,34 @@ export function parseCsvRows(csvText) {
 
 export function buildSummaryText(trip, day) {
   const sched = computeSchedule(day)
-  const lines = [`🚗 *${trip.title} — ${day.title}* (${day.date || ''})`]
+  const datePart = day.date ? ` (${day.date})` : ''
+  const lines = [`🚗 *${trip.title} — ${day.title}*${datePart}`]
+
   sched.rows.forEach((r, idx) => {
+    const planStart = formatMinsTo12H(r.plannedStartMins)
+    const planReach = formatMinsTo12H(r.plannedReachMins)
+    const actStartMins = parseTimeToMins(r.actualStart)
+    const actReachMins = parseTimeToMins(r.actualReach)
+
     if (r.type === 'drive') {
-      lines.push(
-        `${idx + 1}. ${r.from || '?'} → ${r.to || '?'} (${r.distance || 0} km) | Plan: ${formatMinsTo12H(r.plannedStartMins)}–${formatMinsTo12H(r.plannedReachMins)}`
-      )
+      let line = `${idx + 1}. ${r.from || '?'} → ${r.to || '?'} (${r.distance || 0} km) | Plan: \`${planStart} – ${planReach}\``
+      if (actStartMins !== null || actReachMins !== null) {
+        const actStart = actStartMins !== null ? formatMinsTo12H(actStartMins) : '--:--'
+        const actReach = actReachMins !== null ? formatMinsTo12H(actReachMins) : '--:--'
+        line += ` | Act: \`${actStart} – ${actReach}\``
+      }
+      lines.push(line)
     } else {
-      lines.push(`${idx + 1}. ☕ ${r.label || 'Stop'} (${formatDurationHMM(r.durMins)})`)
+      let line = `${idx + 1}. ☕ ${r.label || 'Stop'} (${formatDurationHMM(r.durMins)}) | Entry: \`${planStart}\` • Exit: \`${planReach}\``
+      if (actStartMins !== null || actReachMins !== null) {
+        const actEntry = actStartMins !== null ? formatMinsTo12H(actStartMins) : '--:--'
+        const actExit = actReachMins !== null ? formatMinsTo12H(actReachMins) : '--:--'
+        line += ` | Act Entry: \`${actEntry}\` • Exit: \`${actExit}\``
+      }
+      lines.push(line)
     }
   })
+
   return lines.join('\n')
 }
 

@@ -9,34 +9,132 @@ import {
   TrashIcon,
 } from './Icons'
 
+function parseLocalYmd(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null
+  const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
+function pushUniqueStop(list, name) {
+  const clean = (name || '').trim()
+  if (!clean) return
+  const prev = list[list.length - 1]
+  if (prev && prev.toLowerCase() === clean.toLowerCase()) return
+  list.push(clean)
+}
+
+function buildRouteSummary(days) {
+  const keyStops = []
+  const dayLines = []
+
+  days.forEach((d, idx) => {
+    const drives = (d.rows || []).filter((r) => r.type === 'drive')
+    if (drives.length === 0) return
+
+    const dayStart = drives.find((r) => r.from)?.from || ''
+    const dayEnd = [...drives].reverse().find((r) => r.to)?.to || ''
+    const longestDrive = drives.reduce(
+      (best, r) => ((parseFloat(r.distance) || 0) > (parseFloat(best?.distance) || 0) ? r : best),
+      drives[0]
+    )
+
+    if (days.length === 1) {
+      pushUniqueStop(keyStops, dayStart)
+      if (drives.length === 2) {
+        pushUniqueStop(keyStops, drives[0].to)
+      } else if (drives.length >= 3) {
+        const midStop =
+          longestDrive?.to &&
+          longestDrive.to.toLowerCase() !== dayStart.toLowerCase() &&
+          longestDrive.to.toLowerCase() !== dayEnd.toLowerCase()
+            ? longestDrive.to
+            : drives[Math.floor(drives.length / 2)]?.to
+        pushUniqueStop(keyStops, midStop)
+      }
+      pushUniqueStop(keyStops, dayEnd)
+    } else {
+      if (keyStops.length === 0) pushUniqueStop(keyStops, dayStart)
+      if (dayStart && dayEnd && dayStart.toLowerCase() === dayEnd.toLowerCase() && longestDrive?.to) {
+        pushUniqueStop(keyStops, longestDrive.to)
+      }
+      pushUniqueStop(keyStops, dayEnd)
+    }
+
+    if (dayStart || dayEnd) {
+      const label = d.title || `Day ${idx + 1}`
+      dayLines.push(`${label}: ${dayStart || '?'} → ${dayEnd || '?'}`)
+    }
+  })
+
+  return {
+    routeLabel: keyStops.length > 0 ? keyStops.join(' → ') : 'Draft itinerary',
+    routeDetails: dayLines.join(' • '),
+  }
+}
+
+function getTripCountdown(days) {
+  const startStr = days.find((d) => parseLocalYmd(d.date))?.date || ''
+  if (!startStr) return null
+
+  const startDate = parseLocalYmd(startStr)
+  const lastDatedStr = [...days].reverse().find((d) => parseLocalYmd(d.date))?.date || ''
+  const endDate = lastDatedStr
+    ? parseLocalYmd(lastDatedStr)
+    : new Date(
+        startDate.getFullYear(),
+        startDate.getMonth(),
+        startDate.getDate() + Math.max(0, days.length - 1)
+      )
+
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const msPerDay = 86400000
+  const daysUntilStart = Math.round((startDate - today) / msPerDay)
+  const daysUntilEnd = Math.round((endDate - today) / msPerDay)
+
+  if (daysUntilStart > 1) {
+    return { text: `${daysUntilStart} days left`, tone: 'indigo' }
+  }
+  if (daysUntilStart === 1) {
+    return { text: '1 day left', tone: 'amber' }
+  }
+  if (daysUntilStart === 0) {
+    return { text: 'Starts today', tone: 'emerald' }
+  }
+  if (daysUntilEnd > 0) {
+    return {
+      text: `Ongoing • ${daysUntilEnd} day${daysUntilEnd === 1 ? '' : 's'} left`,
+      tone: 'emerald',
+    }
+  }
+  if (daysUntilEnd === 0) {
+    return { text: 'Last day today', tone: 'teal' }
+  }
+  return { text: 'Completed', tone: 'slate' }
+}
+
 function summarizeTrip(trip) {
   const days = trip.days || []
   let totalKm = 0
   let totalEvents = 0
-  let firstOrigin = ''
-  let lastDest = ''
 
   days.forEach((d) => {
     const sched = computeSchedule(d)
     totalKm += sched.totalDist
     totalEvents += (d.rows || []).length
-    ;(d.rows || []).forEach((r) => {
-      if (r.type === 'drive') {
-        if (!firstOrigin && r.from) firstOrigin = r.from
-        if (r.to) lastDest = r.to
-      }
-    })
   })
+
+  const { routeLabel, routeDetails } = buildRouteSummary(days)
 
   return {
     dayCount: days.length,
-    totalKm,
+    totalKm: Math.round(totalKm * 10) / 10,
     totalEvents,
     firstDate: days[0]?.date || '',
-    routeLabel:
-      firstOrigin && lastDest
-        ? `${firstOrigin} → ${lastDest}`
-        : firstOrigin || lastDest || 'Draft itinerary',
+    routeLabel,
+    routeDetails,
+    countdown: getTripCountdown(days),
   }
 }
 
@@ -233,8 +331,25 @@ export default function TripsLandingPage({
                         <h4 className="font-extrabold text-base text-slate-900 dark:text-white truncate">
                           {trip.title || 'Untitled Trip'}
                         </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          {meta.firstDate ? `Starts ${meta.firstDate}` : 'No date set'}
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span>{meta.firstDate ? `Starts ${meta.firstDate}` : 'No date set'}</span>
+                          {meta.countdown && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                meta.countdown.tone === 'emerald'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                                  : meta.countdown.tone === 'amber'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                                    : meta.countdown.tone === 'teal'
+                                      ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+                                      : meta.countdown.tone === 'slate'
+                                        ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/60 dark:text-slate-300 dark:border-slate-600'
+                                        : 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30'
+                              }`}
+                            >
+                              {meta.countdown.text}
+                            </span>
+                          )}
                         </p>
                       </div>
                       {isConflict ? (
@@ -258,7 +373,10 @@ export default function TripsLandingPage({
                       )}
                     </div>
 
-                    <div className="bg-slate-50 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/60 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                    <div
+                      title={meta.routeDetails || meta.routeLabel}
+                      className="bg-slate-50 dark:bg-slate-900/55 border border-slate-200/80 dark:border-slate-700/60 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 truncate"
+                    >
                       {meta.routeLabel}
                     </div>
 
