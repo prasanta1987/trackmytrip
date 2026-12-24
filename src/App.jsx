@@ -40,6 +40,8 @@ import {
   buildGoogleMapsLegUrl,
   fetchOsrmLegRoute,
   fetchOsrmLiveRemaining,
+  fetchOsrmRouteGeometry,
+  samplePolylineAtFraction,
 } from './services/geoRouting'
 import {
   computeSchedule,
@@ -1059,6 +1061,22 @@ export default function App() {
     let startLat = nextWp.fromLat != null ? nextWp.fromLat : nextWp.lat - 0.04
     let startLng = nextWp.fromLng != null ? nextWp.fromLng : nextWp.lng - 0.04
     let currentTargetId = nextWp.id
+    let routePoints = [
+      { lat: startLat, lng: startLng },
+      { lat: nextWp.lat, lng: nextWp.lng },
+    ]
+
+    function loadSimRouteForTarget(target, sLat, sLng) {
+      const targetId = target.id
+      void fetchOsrmRouteGeometry(sLat, sLng, target.lat, target.lng).then((res) => {
+        if (!gpsStateRef.current.isSimulating || currentTargetId !== targetId) return
+        if (Array.isArray(res?.points) && res.points.length >= 2) {
+          routePoints = res.points
+        }
+      })
+    }
+
+    loadSimRouteForTarget(nextWp, startLat, startLng)
 
     simTimerRef.current = setInterval(() => {
       const target = getNextPendingWaypointFromState(appStateRef.current)
@@ -1071,16 +1089,23 @@ export default function App() {
         startLat = target.fromLat != null ? target.fromLat : target.lat - 0.04
         startLng = target.fromLng != null ? target.fromLng : target.lng - 0.04
         simProgressRef.current = 0
+        routePoints = [
+          { lat: startLat, lng: startLng },
+          { lat: target.lat, lng: target.lng },
+        ]
+        loadSimRouteForTarget(target, startLat, startLng)
       }
 
-      simProgressRef.current = Math.min(1, simProgressRef.current + 0.14)
-      const curLat = startLat + (target.lat - startLat) * simProgressRef.current
-      const curLng = startLng + (target.lng - startLng) * simProgressRef.current
-      processGpsPosition(curLat, curLng, 14.5, 8)
+      simProgressRef.current = Math.min(1, simProgressRef.current + 0.06)
+      const pt = samplePolylineAtFraction(routePoints, simProgressRef.current) || {
+        lat: startLat + (target.lat - startLat) * simProgressRef.current,
+        lng: startLng + (target.lng - startLng) * simProgressRef.current,
+      }
+      processGpsPosition(pt.lat, pt.lng, 16.5, 8)
       if (simProgressRef.current >= 1) {
         simProgressRef.current = 0
       }
-    }, 900)
+    }, 750)
   }
 
   async function calculateOsrmLegDistance(rowId, lat1, lng1, lat2, lng2) {
