@@ -560,11 +560,26 @@ export default function DriveModeView({
                     )}
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div className="relative h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-teal-400 transition-all duration-700"
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-teal-400 hud-beam-x transition-all duration-700"
                     style={{ width: `${progressPct}%` }}
                   />
+                  <span
+                    className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-700 flex items-center justify-center`}
+                    style={{ left: `${Math.max(2, Math.min(98, progressPct))}%` }}
+                  >
+                    {gpsRunning && !activeRow.actualReach && (
+                      <span className="absolute w-4 h-4 rounded-full bg-teal-400/45 gps-pulse" />
+                    )}
+                    <span
+                      className={`relative w-3 h-3 rounded-full border border-white dark:border-slate-950 ${
+                        isAllDone || activeRow.actualReach
+                          ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]'
+                          : 'bg-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.95)]'
+                      }`}
+                    />
+                  </span>
                 </div>
               </div>
             </div>
@@ -652,11 +667,26 @@ export default function DriveModeView({
                       </div>
                     </div>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div className="relative h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-teal-400 hud-beam-x transition-all duration-700"
                       style={{ width: `${progressPct}%` }}
                     />
+                    <span
+                      className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-700 flex items-center justify-center"
+                      style={{ left: `${Math.max(2, Math.min(98, progressPct))}%` }}
+                    >
+                      {gpsRunning && !activeRow.actualReach && (
+                        <span className="absolute w-4 h-4 rounded-full bg-teal-400/45 gps-pulse" />
+                      )}
+                      <span
+                        className={`relative w-3 h-3 rounded-full border border-white dark:border-slate-950 ${
+                          isAllDone || activeRow.actualReach
+                            ? 'bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.95)]'
+                            : 'bg-teal-400 shadow-[0_0_12px_rgba(45,212,191,0.95)]'
+                        }`}
+                      />
+                    </span>
                   </div>
                 </div>
               </div>
